@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lookit User Manual</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+
+<header class="title-block">
+  <p class="product">Lookit</p>
+  <h1>User Manual</h1>
+  <table>
+    <tr><td>Product</td><td>Lookit for Windows, version 1.0</td></tr>
+    <tr><td>Document</td><td>User Manual</td></tr>
+    <tr><td>Version</td><td>1.0</td></tr>
+    <tr><td>Date</td><td>2026-12-02</td></tr>
+    <tr><td>Status</td><td><span class="status">Draft: for approval</span></td></tr>
+    <tr><td>Publisher</td><td>Decimal Tech</td></tr>
+  </table>
+</header>
+
+<nav class="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#about">About Lookit</a></li>
+    <li><a href="#install">Install</a></li>
+    <li><a href="#first-start">First start</a></li>
+    <li><a href="#dock">The dock</a>
+      <ol>
+        <li><a href="#dock-inbox">Inbox and Send files</a></li>
+        <li><a href="#dock-apps">Apps</a></li>
+        <li><a href="#dock-notes">Notes</a></li>
+        <li><a href="#dock-clipboard">Clipboard</a></li>
+        <li><a href="#dock-tools">Tools</a></li>
+        <li><a href="#dock-run">Run or search, and the power buttons</a></li>
+      </ol>
+    </li>
+    <li><a href="#people">People: connect, chat and remote</a>
+      <ol>
+        <li><a href="#connect">Connect to a PC</a></li>
+        <li><a href="#first-connection">First connection code</a></li>
+        <li><a href="#chat">Chat</a></li>
+        <li><a href="#watch-share">Watch and Share</a></li>
+        <li><a href="#files">Browse files on the other PC</a></li>
+      </ol>
+    </li>
+    <li><a href="#remote">The Remote screen window</a></li>
+    <li><a href="#host">When someone uses your PC</a></li>
+    <li><a href="#settings">Settings</a></li>
+    <li><a href="#updates">Updates</a></li>
+    <li><a href="#troubleshooting">Troubleshooting</a></li>
+    <li><a href="#reference">Reference: folders, ports and files</a></li>
+  </ol>
+</nav>
+
+<section class="chapter" id="about">
+  <h2>1. About Lookit</h2>
+  <p>Lookit is a small Windows app from Decimal Tech. It sits on the side of your screen as a <b>dock</b>.</p>
+  <p>With Lookit you can:</p>
+  <ul>
+    <li>chat with other PCs that run Lookit;</li>
+    <li>watch another PC's screen and use its mouse and keyboard, after the person there allows it;</li>
+    <li>show your screen to another person;</li>
+    <li>browse and copy files on another PC, after the person there allows it;</li>
+    <li>send files to another PC's Inbox;</li>
+    <li>keep quick notes, app shortcuts, recent clipboard copies and Windows tools in one place.</li>
+  </ul>
+  <p>Lookit connects in two ways:</p>
+  <table class="grid">
+    <tr><th>Way</th><th>When</th><th>What you type</th></tr>
+    <tr><td>Local network (LAN)</td><td>Both PCs are on the same network.</td><td>The other PC's address, for example <code>192.168.1.25</code>.</td></tr>
+    <tr><td>Internet</td><td>The PCs are in different places.</td><td>The other PC's 10-digit <b>desk ID</b>. The connection goes through a meeting server.</td></tr>
+  </table>
+  <div class="note"><b>Note.</b> Nobody can see your screen or your files unless you press <span class="ui">Allow</span>. You can stop at any time.</div>
+</section>
+
+<section class="chapter" id="install">
+  <h2>2. Install</h2>
+  <p>Lookit has no installer. It is one file, <code>Kdock.App.exe</code>. There are two kinds. Use the one you were given.</p>
+  <table class="grid">
+    <tr><th>Kind</th><th>Size</th><th>Needs</th><th>Use it when</th></tr>
+    <tr><td><b>Portable</b></td><td>about 70 MB</td><td>Nothing else.</td><td>You are not sure. It runs on any 64-bit Windows 10 or 11 PC.</td></tr>
+    <tr><td><b>Small</b></td><td>about 2 MB</td><td>The Microsoft .NET 10 Desktop Runtime (x64).</td><td>The PC already has .NET 10 Desktop Runtime.</td></tr>
+  </table>
+
+  <h3>Steps</h3>
+  <ol>
+    <li>Make a folder that you can write to, for example <span class="path">C:\Users\&lt;you&gt;\Lookit</span>. Do not use <span class="path">C:\Program Files</span>: Lookit cannot update itself there.</li>
+    <li>Copy <code>Kdock.App.exe</code> into the folder.</li>
+    <li>Optional: if your administrator gave you <code>Lookit.cer</code> and <code>Trust-Lookit.ps1</code>, copy them into the same folder. Right-click <code>Trust-Lookit.ps1</code> and choose <span class="ui">Run with PowerShell</span>. Accept the administrator question. This makes this PC trust Lookit's signature. Do it once per PC.</li>
+    <li>Double-click <code>Kdock.App.exe</code>.</li>
+  </ol>
+  <div class="warn"><b>Windows warning.</b> Windows SmartScreen may say the app is not recognised. If the file came from your administrator or from ProductHub, choose <span class="ui">More info</span>, then <span class="ui">Run anyway</span>.</div>
+  <div class="warn"><b>Firewall.</b> The first time, Windows may ask whether Lookit may use the network. Allow it on <b>private</b> networks. Without it, other PCs on the LAN cannot connect to you.</div>
+
+  <h3>Remove Lookit</h3>
+  <ol>
+    <li>Open <span class="ui">Settings</span> in Lookit and clear <span class="ui">Run Lookit when I sign in to Windows</span>.</li>
+    <li>Close Lookit with <span class="ui">✕</span> in the dock.</li>
+    <li>Delete <code>Kdock.App.exe</code>.</li>
+    <li>Optional: delete your Lookit data in <span class="path">%APPDATA%\Kdock</span> and <span class="path">%LOCALAPPDATA%\Lookit</span>. Your Inbox folder <span class="path">%USERPROFILE%\Kdock Inbox</span> holds files you received; keep it if you need them.</li>
+  </ol>
+</section>
+
+<section class="chapter" id="first-start">
+  <h2>3. First start</h2>
+  <p>When Lookit starts, the dock opens on the side of your screen. It stays on top of other windows.</p>
+  <p>At the top of the dock you see:</p>
+  <ul>
+    <li>the date and time;</li>
+    <li>this PC's name;</li>
+    <li>this PC's <b>desk ID</b>: ten digits, shown as <code>123 456 7890</code>. Press <span class="ui">Copy</span> to copy it. Give it to people who want to connect to you over the internet;</li>
+    <li>a status dot:
+      <table class="grid">
+        <tr><th>Status</th><th>Meaning</th></tr>
+        <tr><td>Online</td><td>Lookit reaches the meeting server. Internet connections work.</td></tr>
+        <tr><td>Server offline</td><td>Lookit cannot reach the meeting server. LAN connections still work.</td></tr>
+        <tr><td>LAN port busy</td><td>Another program, often a second Lookit, uses port 12604. See <a href="#troubleshooting">Troubleshooting</a>.</td></tr>
+      </table>
+    </li>
+  </ul>
+  <p>Lookit makes your desk ID the first time it starts and keeps it. It does not change when you update Lookit.</p>
+  <h3>Move and hide the dock</h3>
+  <ul>
+    <li>Drag the title bar (<b>Lookit · Drag to move</b>) to move the dock. Lookit remembers where you put it.</li>
+    <li>Press the arrow button in the title bar (<span class="ui">Hide dock while sharing</span>) to fold the dock to a thin strip. Press the strip (<span class="ui">Show Lookit</span>) to open it again.</li>
+    <li>Press <span class="ui">✕</span> to close Lookit. Nobody can connect to you while it is closed.</li>
+  </ul>
+</section>
+
+<section class="chapter" id="dock">
+  <h2>4. The dock</h2>
+  <p>The dock has six tiles. Press a tile to open its panel next to the dock.</p>
+  <table class="grid">
+    <tr><th>Tile</th><th>What it does</th></tr>
+    <tr><td><b>People</b> · Chat and remote</td><td>Opens the People window: connect, chat, watch, share, files. See chapter 5.</td></tr>
+    <tr><td><b>Inbox</b> · Send files</td><td>Files that arrived on this PC, and your named PCs to send files to.</td></tr>
+    <tr><td><b>Apps</b> · Shortcuts</td><td>Your own shortcuts to programs and files.</td></tr>
+    <tr><td><b>Notes</b> · Quick capture</td><td>Short notes that save themselves.</td></tr>
+    <tr><td><b>Clipboard</b> · Recent copies</td><td>Text you copied recently.</td></tr>
+    <tr><td><b>Tools</b> · This PC</td><td>Quick starts for Windows tools.</td></tr>
+  </table>
+
+  <h3 id="dock-inbox">4.1 Inbox and Send files</h3>
+  <p>The Inbox panel has two parts.</p>
+  <h4>Named PCs (send)</h4>
+  <p>Each person you starred in People appears here as a PC. To add one: open People, right-click the person and choose <span class="ui">Add to favorites</span>.</p>
+  <ol>
+    <li>Drag one or more files from File Explorer onto a named PC.</li>
+    <li>Lookit sends them to that PC's Inbox. The progress stays on the PC until the transfer finishes.</li>
+  </ol>
+  <h4>Arrived on this PC (receive)</h4>
+  <p>Files that others send you are saved in <span class="path">%USERPROFILE%\Kdock Inbox</span>. The list shows what arrived. Press <span class="ui">Open Inbox</span> to open the folder.</p>
+  <div class="note"><b>Note.</b> Lookit must be running on both PCs. If a file with the same name is already there, Lookit says so and does not copy it twice.</div>
+
+  <h3 id="dock-apps">4.2 Apps</h3>
+  <ul>
+    <li>To add a shortcut, drop a program, file or shortcut onto the Apps panel. Lookit keeps it in its own Apps folder on this PC.</li>
+    <li>Click a shortcut to start it.</li>
+    <li>Right-click a shortcut to open, rename or delete it.</li>
+    <li>Shortcuts you put in a folder named <span class="path">Apps</span> on your desktop also appear here.</li>
+  </ul>
+
+  <h3 id="dock-notes">4.3 Notes</h3>
+  <ul>
+    <li>Press <span class="ui">New</span> to write a note. Type a title in <b>Note title</b> and the text below it.</li>
+    <li>Use <span class="ui">B</span>, <span class="ui">I</span>, <span class="ui">U</span>, <span class="ui">S</span> for bold, italic, underline and strikethrough, and <span class="ui">≡</span> for bullets.</li>
+    <li>Notes save themselves. Press <span class="ui">←</span> to go back to the list.</li>
+    <li>Type in <b>Search notes</b> to find a note by its words.</li>
+    <li><span class="ui">Search</span> looks up the selected text on the web. If the selected text is a web address, it opens it.</li>
+    <li><span class="ui">Speak</span> reads the selected text aloud, or the whole note when nothing is selected.</li>
+    <li><span class="ui">Delete</span> removes the open note.</li>
+  </ul>
+
+  <h3 id="dock-clipboard">4.4 Clipboard</h3>
+  <p>Lookit keeps a list of text you copied recently. Click an item to copy it again, then paste it where you need it.</p>
+
+  <h3 id="dock-tools">4.5 Tools</h3>
+  <p>The Tools panel starts Windows tools with one click: Explorer, Terminal, Task Manager, Calculator, Notepad, Settings, Display, Network, Recycle Bin and Snip.</p>
+  <ul>
+    <li>Press <span class="ui">Add tool</span> to add your own. Give a name (for example <i>Paint</i>) and a command (for example <code>mspaint.exe</code>).</li>
+    <li>Right-click a tool and choose <span class="ui">Remove</span> to take it away.</li>
+  </ul>
+
+  <h3 id="dock-run">4.6 Run or search, and the power buttons</h3>
+  <p>At the bottom of the dock is the <b>Run or search</b> box. Type a program name, a path or a web address and press <kbd>Enter</kbd>. Anything else is searched on the web.</p>
+  <p>The power buttons are <span class="ui">Lock</span>, <span class="ui">Sleep</span>, <span class="ui">Restart</span> and <span class="ui">Shut down</span>. Lookit asks before it restarts or shuts down the PC.</p>
+</section>
+
+<section class="chapter" id="people">
+  <h2>5. People: connect, chat and remote</h2>
+  <p>Press the <b>People</b> tile to open the People window.</p>
+  <ul>
+    <li>The list on the left shows recent people and favorites. Type in <b>Search</b> to filter by name or desk ID.</li>
+    <li><b>This PC</b> shows your desk ID. <span class="ui">Copy ID</span> copies it.</li>
+    <li>The right side shows the chat and the buttons for the selected person.</li>
+  </ul>
+
+  <h3 id="connect">5.1 Connect to a PC</h3>
+  <ol>
+    <li>In <b>Connect to a PC</b>, type the other PC's 10-digit desk ID (internet) or its LAN address, for example <code>192.168.1.25</code>.</li>
+    <li>Press <span class="ui">Connect</span>.</li>
+    <li>Wait until the status says <b>Connected</b>.</li>
+  </ol>
+  <p>The person stays in your list. Next time, select them and press <span class="ui">Reconnect</span>. Press <span class="ui">Disconnect</span> to end the connection.</p>
+  <p>If the connection drops, Lookit tries again by itself and shows <b>Reconnecting…</b>.</p>
+
+  <h3 id="first-connection">5.2 First connection code</h3>
+  <p>The first time you connect to a PC over the internet, Lookit asks for a 6-digit code. This proves that the person at the other PC agrees.</p>
+  <ol>
+    <li>On the <b>other PC</b>, a <b>First connection</b> window shows a 6-digit code. It is valid for 10 minutes.</li>
+    <li>The person there tells you the code, for example by phone. <span class="ui">Copy code</span> copies it.</li>
+    <li>On <b>your PC</b>, type the code in the <b>First connection</b> window and press <span class="ui">Connect</span>.</li>
+  </ol>
+  <p>After that, the PC is a <b>trusted device</b>. You do not need a code next time.</p>
+  <div class="warn"><b>Safety.</b> Never read your code to someone you do not know. Anyone with the code and your desk ID can ask to connect.</div>
+
+  <h3 id="chat">5.3 Chat</h3>
+  <ul>
+    <li>Type in <b>Type a message</b> and press <span class="ui">Send</span> or <kbd>Ctrl</kbd>+<kbd>Enter</kbd>.</li>
+    <li>Press <span class="ui">😊</span> for emoji.</li>
+    <li>Press the paper clip (<span class="ui">Attach a file</span>) to send a file. It goes to the other PC's Inbox.</li>
+    <li>A message is sent only while the status says <b>Connected</b>.</li>
+  </ul>
+
+  <h3 id="watch-share">5.4 Watch and Share</h3>
+  <table class="grid">
+    <tr><th>Button</th><th>What you ask</th><th>What happens after Allow</th></tr>
+    <tr><td><span class="ui">Watch</span></td><td>"Watch your screen"</td><td>You see their screen in the Remote screen window. You can use their mouse and keyboard.</td></tr>
+    <tr><td><span class="ui">Share</span></td><td>"Look at my screen"</td><td>They see your screen. They can use your mouse and keyboard.</td></tr>
+    <tr><td><span class="ui">Files</span></td><td>"Browse your files"</td><td>You see their folders in the Files window and can copy files.</td></tr>
+  </table>
+  <p>Each button connects first if needed, then waits for the other person to press <span class="ui">Allow</span>. The status shows <b>Connecting if needed, then waiting for Allow…</b>.</p>
+
+  <h3 id="files">5.5 Browse files on the other PC</h3>
+  <p>After the other person allows <span class="ui">Files</span>, the Files window opens.</p>
+  <ul>
+    <li>Use <span class="ui">Back</span>, <span class="ui">Up</span>, or type a folder path and press <span class="ui">Go</span>.</li>
+    <li><span class="ui">List</span> and <span class="ui">Icons</span> change the view.</li>
+    <li><b>From their PC to yours:</b> select a file and press <span class="ui">Copy</span>. Then paste in File Explorer on your PC. The transfer starts when you paste. A <b>Copying</b> window shows the progress; <span class="ui">Cancel</span> stops it.</li>
+    <li><b>From your PC to theirs:</b> copy files in File Explorer on your PC, open the target folder in the Files window, and press <span class="ui">Paste</span>.</li>
+    <li><span class="ui">New folder</span>, <span class="ui">Cut</span> and <span class="ui">Delete</span> work on their PC. Take care: you are changing their files.</li>
+  </ul>
+</section>
+
+<section class="chapter" id="remote">
+  <h2>6. The Remote screen window</h2>
+  <p>This window shows the other PC's screen. Click in it to use their mouse; type to use their keyboard.</p>
+  <p>The toolbar at the top has:</p>
+  <table class="grid">
+    <tr><th>Control</th><th>What it does</th></tr>
+    <tr><td><b>Quality</b></td><td>Picks picture quality against speed. See the table below.</td></tr>
+    <tr><td><span class="ui">Chat</span></td><td>Opens the chat with this person.</td></tr>
+    <tr><td><span class="ui">Files</span></td><td>Asks to browse their files.</td></tr>
+    <tr><td><span class="ui">Full screen</span></td><td>Fills your screen. Press it again (<span class="ui">Exit full screen</span>) to go back.</td></tr>
+    <tr><td><span class="ui">Stop</span></td><td>Ends the screen session.</td></tr>
+    <tr><td>Pin</td><td>Keeps the toolbar shown (<span class="ui">Unpin toolbar</span> lets it hide).</td></tr>
+  </table>
+  <h3>Quality</h3>
+  <table class="grid">
+    <tr><th>Setting</th><th>Use it when</th></tr>
+    <tr><td>Original</td><td>Full resolution. Fast network.</td></tr>
+    <tr><td>Best</td><td>Almost original, up to 2560 pixels wide.</td></tr>
+    <tr><td>High (default)</td><td>Sharp text, up to 1920 pixels wide.</td></tr>
+    <tr><td>Balanced</td><td>A good picture on an average connection.</td></tr>
+    <tr><td>Speed</td><td>Slow upload on the other side.</td></tr>
+    <tr><td>Lowest</td><td>Very slow connection.</td></tr>
+  </table>
+</section>
+
+<section class="chapter" id="host">
+  <h2>7. When someone uses your PC</h2>
+  <h3>The request</h3>
+  <p>When someone presses Watch, Share or Files, Lookit shows their request:</p>
+  <ul>
+    <li>"They want to watch this screen."</li>
+    <li>"They want you to look at their screen."</li>
+    <li>"They want to browse files on this PC."</li>
+  </ul>
+  <p>Press <span class="ui">Allow</span> or <span class="ui">Deny</span>. Allow only people you know and expect.</p>
+  <h3>The Remote access window</h3>
+  <p>While someone is using your PC, the <b>Remote access</b> window says <b>Someone is using this PC</b> and what they can do:</p>
+  <ul>
+    <li><b>They can see your screen.</b> Press <span class="ui">Stop screen sharing</span> to end it.</li>
+    <li><b>They can browse your files.</b> Press <span class="ui">Stop file access</span> to end it.</li>
+    <li><b>Clipboard for this session.</b> <span class="ui">Allow clipboard sharing</span> lets you copy and paste between the two PCs. Clear it to turn it off for this connection only.</li>
+  </ul>
+  <p>Closing the window only hides it. The access stays until you stop it, or until they disconnect.</p>
+  <div class="note"><b>Tip.</b> Fold the dock (<span class="ui">Hide dock while sharing</span>) so it does not cover your screen while you share.</div>
+</section>
+
+<section class="chapter" id="settings">
+  <h2>8. Settings</h2>
+  <p>Press the gear button in the dock title bar, or <span class="ui">Settings</span> in the People window.</p>
+  <table class="grid">
+    <tr><th>Setting</th><th>What it does</th></tr>
+    <tr><td><b>Appearance:</b> Dark / Light</td><td>Changes Lookit's colours at once.</td></tr>
+    <tr><td><b>Startup:</b> Run Lookit when I sign in to Windows</td><td>Starts Lookit by itself when you sign in. Turn this on if others need to reach you without asking you first to start Lookit.</td></tr>
+    <tr><td><b>Updates</b></td><td>Shows your version, the last check, and an update when one is ready. See chapter 9.</td></tr>
+  </table>
+</section>
+
+<section class="chapter" id="updates">
+  <h2>9. Updates</h2>
+  <p>Lookit checks for a new version by itself. It never installs one without asking you.</p>
+  <h3>How it works</h3>
+  <ol>
+    <li>About one minute after Lookit starts, and then every 6 hours, Lookit asks Decimal's update server (ProductHub) for a newer version. It sends the product name, your version, and a code made from this PC's hardware. It sends no files, chats or names.</li>
+    <li>When there is a newer version, Lookit downloads it in the background and checks that Decimal signed it and that the file is complete.</li>
+    <li>Then the dock shows <b>Update 1.x</b>, and Settings shows the new version with its notes.</li>
+  </ol>
+  <h3>Install an update</h3>
+  <ol>
+    <li>Press <b>Update 1.x</b> in the dock, or open <span class="ui">Settings</span>.</li>
+    <li>Read the notes under <b>Updates</b>.</li>
+    <li>Press <span class="ui">Install now</span>. Lookit closes and the new version starts within a few seconds. Open connections end; reconnect afterwards.</li>
+  </ol>
+  <p>Press <span class="ui">Later</span> to hide the offer. Lookit offers it again at the next start, or when an even newer version comes out. Press <span class="ui">Check now</span> to check at once.</p>
+  <h3>When it does not work</h3>
+  <table class="grid">
+    <tr><th>Message</th><th>What to do</th></tr>
+    <tr><td>Lookit can't replace itself because its folder is read-only.</td><td>Move <code>Kdock.App.exe</code> to a folder you can write to (see chapter 2), or download the new version from ProductHub. Nothing was changed.</td></tr>
+    <tr><td>Couldn't reach the update server.</td><td>Check the internet connection. Lookit tries again later.</td></tr>
+    <tr><td>The downloaded update didn't check out.</td><td>Nothing was installed. Lookit downloads it again at the next check.</td></tr>
+    <tr><td>The update couldn't be installed.</td><td>Lookit was left as it was. Try again, or download the new version from ProductHub.</td></tr>
+  </table>
+  <div class="note"><b>Note.</b> Your desk ID, people, notes, apps and settings are kept when Lookit updates. The old version is deleted at the next start.</div>
+</section>
+
+<section class="chapter" id="troubleshooting">
+  <h2>10. Troubleshooting</h2>
+  <table class="grid">
+    <tr><th>Problem</th><th>Cause and fix</th></tr>
+    <tr><td>Status says <b>Server offline</b>.</td><td>Lookit cannot reach the meeting server. Check the internet connection. Internet connections by desk ID do not work until it is <b>Online</b>. LAN connections still work.</td></tr>
+    <tr><td>Status says <b>LAN port busy</b>.</td><td>Another Lookit is already running on this PC, or another program uses port 12604. Close the other Lookit (check the taskbar and Task Manager), then start Lookit again.</td></tr>
+    <tr><td>"The other PC is not online yet."</td><td>Lookit is not running on the other PC, or it is not Online. Ask the person to start Lookit and wait until the status says Online.</td></tr>
+    <tr><td>"The call was refused. Check the 6-digit code and try again."</td><td>The code was wrong or older than 10 minutes. Ask for a new code.</td></tr>
+    <tr><td>"Not connected yet…" when you send a message.</td><td>Connect first. Messages are sent only while the status says Connected.</td></tr>
+    <tr><td>Nothing happens after Watch, Share or Files.</td><td>The other person has not pressed Allow yet. Ask them to look at Lookit on their PC.</td></tr>
+    <tr><td>A LAN address does not connect.</td><td>Check the address. Both PCs must be on the same network, and Windows Firewall must allow Lookit on private networks on the other PC.</td></tr>
+    <tr><td>The remote screen is slow or blurry.</td><td>Choose a lower <b>Quality</b> (Balanced or Speed) in the Remote screen window.</td></tr>
+    <tr><td>A copied file does not arrive.</td><td>After <span class="ui">Copy</span> in the Files window, you must paste in File Explorer on your PC. The transfer starts only then.</td></tr>
+    <tr><td>The small Lookit does not start, or asks for .NET.</td><td>Install the Microsoft .NET 10 Desktop Runtime (x64), or use the portable Lookit.</td></tr>
+    <tr><td>Windows says the app is not recognised.</td><td>See the SmartScreen note in chapter 2.</td></tr>
+  </table>
+  <p>If the problem stays, note what the status line says and contact your administrator or Decimal Tech support.</p>
+</section>
+
+<section class="chapter" id="reference">
+  <h2>11. Reference: folders, ports and files</h2>
+  <table class="grid">
+    <tr><th>What</th><th>Where</th></tr>
+    <tr><td>Lookit data (desk ID, people, trusted devices, notes, apps, settings)</td><td><span class="path">%APPDATA%\Kdock</span></td></tr>
+    <tr><td>Meeting server address</td><td><span class="path">%APPDATA%\Kdock\server.txt</span> (one line; your administrator sets it)</td></tr>
+    <tr><td>Files you received</td><td><span class="path">%USERPROFILE%\Kdock Inbox</span></td></tr>
+    <tr><td>Downloaded updates</td><td><span class="path">%LOCALAPPDATA%\Lookit\Updates</span></td></tr>
+    <tr><td>LAN port</td><td>TCP 12604 (incoming connections from the LAN)</td></tr>
+  </table>
+  <p>The folder name <i>Kdock</i> is the earlier name of Lookit. It is kept so that existing data still works.</p>
+</section>
+
+</body>
+</html>

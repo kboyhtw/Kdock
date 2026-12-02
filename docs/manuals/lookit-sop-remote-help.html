@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lookit SOP: Give Remote Help</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+
+<header class="title-block">
+  <p class="product">Lookit</p>
+  <h1>SOP: Give remote help over the internet</h1>
+  <table>
+    <tr><td>Product</td><td>Lookit for Windows, version 1.0</td></tr>
+    <tr><td>Document</td><td>Standard operating procedure LK-SOP-01</td></tr>
+    <tr><td>Version</td><td>1.0</td></tr>
+    <tr><td>Date</td><td>2026-12-02</td></tr>
+    <tr><td>Status</td><td><span class="status">Draft: for approval</span></td></tr>
+    <tr><td>Publisher</td><td>Decimal Tech</td></tr>
+  </table>
+</header>
+
+<nav class="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#scope">Purpose and roles</a></li>
+    <li><a href="#user">Steps for the person who needs help</a></li>
+    <li><a href="#helper">Steps for the helper</a></li>
+    <li><a href="#end">End the session</a></li>
+    <li><a href="#problems">If something goes wrong</a></li>
+  </ol>
+</nav>
+
+<section class="chapter keep" id="scope">
+  <h2>1. Purpose and roles</h2>
+  <table class="sop-meta">
+    <tr><td>Purpose</td><td>A helper sees and uses another person's PC to solve a problem, with that person's permission.</td></tr>
+    <tr><td>Roles</td><td><b>User</b>: the person who needs help, at their own PC.<br><b>Helper</b>: support staff or a colleague, at another PC.</td></tr>
+    <tr><td>Before you start</td><td>Lookit runs on both PCs and the dock status on both says <b>Online</b>. User and helper can talk by phone or chat.</td></tr>
+    <tr><td>Time</td><td>About 2 minutes to connect.</td></tr>
+  </table>
+  <div class="warn"><b>Rule.</b> The user gives the code and presses Allow only for a helper they know and expect. A helper never asks for a code by e-mail or text message from an unknown sender.</div>
+</section>
+
+<section class="chapter keep" id="user">
+  <h2>2. Steps for the person who needs help (User)</h2>
+  <ol class="steps">
+    <li>Look at the Lookit dock. Read your <b>desk ID</b> (ten digits) to the helper, or press <span class="ui">Copy</span> and paste it into a chat with them.</li>
+    <li>If this is the first time this helper connects, a <b>First connection</b> window shows a 6-digit code. Read the code to the helper. <span class="result">The code is valid for 10 minutes.</span></li>
+    <li>When Lookit asks "They want to watch this screen.", check that it is your helper. Press <span class="ui">Allow</span>. <span class="result">The Remote access window says "Someone is using this PC" and "They can see your screen".</span></li>
+    <li>Let the helper work. They can move your mouse and type. Do not use the mouse at the same time.</li>
+    <li>If the helper must copy text between the PCs, leave <span class="ui">Allow clipboard sharing</span> on. Otherwise clear it.</li>
+  </ol>
+</section>
+
+<section class="chapter keep" id="helper">
+  <h2>3. Steps for the helper</h2>
+  <ol class="steps">
+    <li>In the dock, press <b>People</b>.</li>
+    <li>In <b>Connect to a PC</b>, type the user's 10-digit desk ID and press <span class="ui">Connect</span>.</li>
+    <li>If Lookit asks for a 6-digit code, type the code the user reads to you and press <span class="ui">Connect</span>. <span class="result">The status says "Connected · trusted device". Next time no code is needed.</span></li>
+    <li>Press <span class="ui">Watch</span>. Tell the user to press <span class="ui">Allow</span>. <span class="result">The Remote screen window opens with the user's screen.</span></li>
+    <li>If the picture is slow, set <b>Quality</b> to <b>Balanced</b> or <b>Speed</b>.</li>
+    <li>Tell the user what you are going to do before you do it. Click and type in the Remote screen window to work on their PC.</li>
+    <li>If you need a file from their PC, press <span class="ui">Files</span> in the toolbar and ask the user to allow it.</li>
+  </ol>
+</section>
+
+<section class="chapter keep" id="end">
+  <h2>4. End the session</h2>
+  <ol class="steps">
+    <li><b>Helper:</b> press <span class="ui">Stop</span> in the Remote screen window, then <span class="ui">Disconnect</span> in People.</li>
+    <li><b>User:</b> check that the Remote access window says "No one is using this PC right now." If it does not, press <span class="ui">Stop screen sharing</span> and <span class="ui">Stop file access</span>.</li>
+    <li><b>Helper:</b> write down what you changed, if your team keeps a log.</li>
+  </ol>
+</section>
+
+<section class="chapter keep" id="problems">
+  <h2>5. If something goes wrong</h2>
+  <table class="grid">
+    <tr><th>What you see</th><th>Do this</th></tr>
+    <tr><td>"The other PC is not online yet."</td><td>The user starts Lookit and waits until the dock says Online. Try again.</td></tr>
+    <tr><td>"The call was refused. Check the 6-digit code…"</td><td>The user reads the code again. If it is older than 10 minutes, start over to get a new one.</td></tr>
+    <tr><td>Dock says <b>Server offline</b>.</td><td>Check the internet connection on that PC.</td></tr>
+    <tr><td>The connection drops.</td><td>Lookit reconnects by itself. If it does not, the helper selects the user in People and presses <span class="ui">Reconnect</span>.</td></tr>
+    <tr><td>The user wants to stop at once.</td><td>The user presses <span class="ui">Stop screen sharing</span> in the Remote access window. This always works.</td></tr>
+  </table>
+  <p>More help: Lookit User Manual, chapters 5 to 7 and 10.</p>
+</section>
+
+</body>
+</html>

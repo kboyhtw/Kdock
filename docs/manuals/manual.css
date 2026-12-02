@@ -1,0 +1,80 @@
+/* Shared style for Decimal manuals and SOPs. Screen and print (A4). */
+:root {
+  --ink: #1b1f24;
+  --muted: #5b6470;
+  --line: #d5dae0;
+  --accent: #0b5cad;
+  --soft: #f2f5f8;
+  --warn: #8a5a00;
+  --warn-soft: #fff6e0;
+}
+
+@page {
+  size: A4;
+  margin: 18mm 17mm 20mm 17mm;
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8.5pt "Segoe UI", Arial, sans-serif; color: #5b6470; }
+}
+
+html { background: #fff; }
+body {
+  margin: 0 auto;
+  max-width: 180mm;
+  padding: 12mm 0 20mm;
+  color: var(--ink);
+  background: #fff;
+  font: 10.5pt/1.5 "Segoe UI", Arial, sans-serif;
+}
+@media print { body { padding: 0; max-width: none; } }
+
+/* Title block */
+.title-block { border-top: 6px solid var(--accent); padding-top: 10mm; margin-bottom: 10mm; }
+.title-block .product { font-size: 11pt; font-weight: 600; color: var(--accent); letter-spacing: .04em; text-transform: uppercase; margin: 0; }
+.title-block h1 { font-size: 26pt; line-height: 1.15; margin: 2mm 0 6mm; }
+.title-block table { border-collapse: collapse; font-size: 9.5pt; }
+.title-block td { padding: 1.2mm 6mm 1.2mm 0; border: 0; vertical-align: top; }
+.title-block td:first-child { color: var(--muted); width: 32mm; }
+.status { display: inline-block; padding: .5mm 2.5mm; border: 1px solid var(--warn); color: var(--warn); background: var(--warn-soft); border-radius: 2px; font-weight: 600; }
+
+/* Contents */
+nav.toc { margin: 6mm 0 0; }
+nav.toc h2 { font-size: 13pt; border: 0; margin: 0 0 3mm; }
+nav.toc ol { margin: 0; padding-left: 6mm; }
+nav.toc li { margin: .8mm 0; }
+nav.toc a { color: var(--ink); text-decoration: none; }
+nav.toc ol ol { padding-left: 6mm; font-size: 9.5pt; color: var(--muted); }
+
+/* Headings */
+h2 { break-after: avoid; font-size: 16pt; margin: 0 0 4mm; padding-bottom: 1.5mm; border-bottom: 2px solid var(--accent); }
+h3 { font-size: 12pt; margin: 6mm 0 2mm; break-after: avoid; }
+h4 { font-size: 10.5pt; margin: 4mm 0 1mm; break-after: avoid; }
+section.chapter { break-before: page; }
+section.chapter.keep { break-before: auto; margin-top: 10mm; }
+
+p { margin: 0 0 2.5mm; }
+ul, ol { margin: 0 0 3mm; padding-left: 6mm; }
+li { margin: .6mm 0; }
+a { color: var(--accent); }
+
+/* UI words: buttons, fields, window names */
+.ui { font-weight: 600; white-space: nowrap; }
+code, .path { font-family: Consolas, "Cascadia Mono", monospace; font-size: 9.5pt; background: var(--soft); padding: 0 1mm; border-radius: 2px; }
+
+table.grid { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; font-size: 9.5pt; break-inside: auto; }
+table.grid th, table.grid td { border: 1px solid var(--line); padding: 1.6mm 2.2mm; text-align: left; vertical-align: top; }
+table.grid th { background: var(--soft); font-weight: 600; }
+table.grid tr { break-inside: avoid; }
+
+.note, .warn { border-left: 3px solid var(--accent); background: var(--soft); padding: 2mm 3mm; margin: 3mm 0; break-inside: avoid; }
+.warn { border-color: var(--warn); background: var(--warn-soft); }
+.note b:first-child, .warn b:first-child { margin-right: 1mm; }
+
+/* SOP steps */
+ol.steps { counter-reset: step; list-style: none; padding: 0; }
+ol.steps > li:first-child { break-before: avoid; }
+ol.steps > li { counter-increment: step; position: relative; padding: 0 0 0 10mm; margin: 0 0 3mm; break-inside: avoid; }
+ol.steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 6.5mm; height: 6.5mm; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 9pt; text-align: center; line-height: 6.5mm; }
+.result { color: var(--muted); font-style: italic; }
+
+.sop-meta { width: 100%; border-collapse: collapse; font-size: 9.5pt; margin: 0 0 5mm; }
+.sop-meta td { border: 1px solid var(--line); padding: 1.6mm 2.2mm; vertical-align: top; }
+.sop-meta td:first-child { width: 34mm; background: var(--soft); font-weight: 600; }

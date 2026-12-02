@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lookit SOP: Send Files</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+
+<header class="title-block">
+  <p class="product">Lookit</p>
+  <h1>SOP: Send files to another PC</h1>
+  <table>
+    <tr><td>Product</td><td>Lookit for Windows, version 1.0</td></tr>
+    <tr><td>Document</td><td>Standard operating procedure LK-SOP-02</td></tr>
+    <tr><td>Version</td><td>1.0</td></tr>
+    <tr><td>Date</td><td>2026-12-02</td></tr>
+    <tr><td>Status</td><td><span class="status">Draft: for approval</span></td></tr>
+    <tr><td>Publisher</td><td>Decimal Tech</td></tr>
+  </table>
+</header>
+
+<nav class="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#scope">Purpose and roles</a></li>
+    <li><a href="#once">Once: make the PC a named PC</a></li>
+    <li><a href="#send">Send files</a></li>
+    <li><a href="#receive">Receive files</a></li>
+    <li><a href="#problems">If something goes wrong</a></li>
+  </ol>
+</nav>
+
+<section class="chapter keep" id="scope">
+  <h2>1. Purpose and roles</h2>
+  <table class="sop-meta">
+    <tr><td>Purpose</td><td>Send one or more files to a colleague's PC. The files land in their Inbox folder.</td></tr>
+    <tr><td>Roles</td><td><b>Sender</b>: the person who has the files.<br><b>Receiver</b>: the person who gets them.</td></tr>
+    <tr><td>Before you start</td><td>Lookit runs on both PCs. The sender has connected to the receiver's PC at least once (Lookit User Manual, section 5.1).</td></tr>
+  </table>
+</section>
+
+<section class="chapter keep" id="once">
+  <h2>2. Once: make the PC a named PC (Sender)</h2>
+  <ol class="steps">
+    <li>In the dock, press <b>People</b>.</li>
+    <li>Right-click the receiver in the list and choose <span class="ui">Add to favorites</span>.</li>
+    <li>In the dock, press <b>Inbox</b>. <span class="result">The receiver now appears under the named PCs.</span></li>
+  </ol>
+</section>
+
+<section class="chapter keep" id="send">
+  <h2>3. Send files (Sender)</h2>
+  <ol class="steps">
+    <li>In the dock, press <b>Inbox</b>.</li>
+    <li>Open File Explorer and select the files.</li>
+    <li>Drag the files onto the receiver's named PC in the Inbox panel. <span class="result">A progress line shows on that PC.</span></li>
+    <li>Wait until the progress finishes. Keep Lookit open until then.</li>
+    <li>Tell the receiver that the files are in their Inbox.</li>
+  </ol>
+  <div class="note"><b>Other way.</b> In an open chat, press the paper clip (<span class="ui">Attach a file</span>). The file also goes to the receiver's Inbox.</div>
+</section>
+
+<section class="chapter keep" id="receive">
+  <h2>4. Receive files (Receiver)</h2>
+  <ol class="steps">
+    <li>Keep Lookit running. <span class="result">New files show under "Arrived on this PC" in the Inbox panel.</span></li>
+    <li>Press <span class="ui">Open Inbox</span>. <span class="result">File Explorer opens <span class="path">%USERPROFILE%\Kdock Inbox</span>.</span></li>
+    <li>Move the files to where they belong. The Inbox is not a place to keep files.</li>
+  </ol>
+</section>
+
+<section class="chapter keep" id="problems">
+  <h2>5. If something goes wrong</h2>
+  <table class="grid">
+    <tr><th>What you see</th><th>Do this</th></tr>
+    <tr><td>The receiver is not in the named PCs.</td><td>Do section 2 again. Only favorites appear there.</td></tr>
+    <tr><td>The progress stays and does not finish.</td><td>Check that Lookit runs on the receiver's PC and its dock says Online (internet) or that both PCs are on the same network (LAN). Lookit continues when the connection comes back.</td></tr>
+    <tr><td>"Already on their Inbox".</td><td>A file with the same name is already there. Rename your file and send it again, or ask the receiver to move the old one.</td></tr>
+  </table>
+  <p>More help: Lookit User Manual, sections 4.1 and 5.3.</p>
+</section>
+
+</body>
+</html>
