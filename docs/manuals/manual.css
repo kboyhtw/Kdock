@@ -33,7 +33,6 @@ body {
 .title-block table { border-collapse: collapse; font-size: 9.5pt; }
 .title-block td { padding: 1.2mm 6mm 1.2mm 0; border: 0; vertical-align: top; }
 .title-block td:first-child { color: var(--muted); width: 32mm; }
-.status { display: inline-block; padding: .5mm 2.5mm; border: 1px solid var(--warn); color: var(--warn); background: var(--warn-soft); border-radius: 2px; font-weight: 600; }
 
 /* Contents */
 nav.toc { margin: 6mm 0 0; }
