@@ -77,7 +77,7 @@
 
 <section class="chapter" id="install">
   <h2>2. Install</h2>
-  <p>Lookit has no installer. It is one file, <code>Kdock.App.exe</code>. There are two kinds. Use the one you were given.</p>
+  <p>Lookit has no installer. It is one program file. On the Decimal Corp website it is called <code>Lookit-&lt;version&gt;-win-x64.exe</code>. There are two kinds. Use the one you were given.</p>
   <table class="grid">
     <tr><th>Kind</th><th>Size</th><th>Needs</th><th>Use it when</th></tr>
     <tr><td><b>Portable</b></td><td>about 70 MB</td><td>Nothing else.</td><td>You are not sure. It runs on any 64-bit Windows 10 or 11 PC.</td></tr>
@@ -87,18 +87,18 @@
   <h3>Steps</h3>
   <ol>
     <li>Make a folder that you can write to, for example <span class="path">C:\Users\&lt;you&gt;\Lookit</span>. Do not use <span class="path">C:\Program Files</span>: Lookit cannot update itself there.</li>
-    <li>Copy <code>Kdock.App.exe</code> into the folder.</li>
+    <li>Copy the Lookit program file into the folder.</li>
     <li>Optional: if your administrator gave you <code>Lookit.cer</code> and <code>Trust-Lookit.ps1</code>, copy them into the same folder. Right-click <code>Trust-Lookit.ps1</code> and choose <span class="ui">Run with PowerShell</span>. Accept the administrator question. This makes this PC trust Lookit's signature. Do it once per PC.</li>
-    <li>Double-click <code>Kdock.App.exe</code>.</li>
+    <li>Double-click the Lookit program file.</li>
   </ol>
-  <div class="warn"><b>Windows warning.</b> Windows SmartScreen may say the app is not recognised. If the file came from your administrator or from ProductHub, choose <span class="ui">More info</span>, then <span class="ui">Run anyway</span>.</div>
+  <div class="warn"><b>Windows warning.</b> Windows SmartScreen may say the app is not recognised. If the file came from your administrator or from the Decimal Corp website (Downloads page), choose <span class="ui">More info</span>, then <span class="ui">Run anyway</span>.</div>
   <div class="warn"><b>Firewall.</b> The first time, Windows may ask whether Lookit may use the network. Allow it on <b>private</b> networks. Without it, other PCs on the LAN cannot connect to you.</div>
 
   <h3>Remove Lookit</h3>
   <ol>
     <li>Open <span class="ui">Settings</span> in Lookit and clear <span class="ui">Run Lookit when I sign in to Windows</span>.</li>
     <li>Close Lookit with <span class="ui">✕</span> in the dock.</li>
-    <li>Delete <code>Kdock.App.exe</code>.</li>
+    <li>Delete the Lookit program file.</li>
     <li>Optional: delete your Lookit data in <span class="path">%APPDATA%\Kdock</span> and <span class="path">%LOCALAPPDATA%\Lookit</span>. Your Inbox folder <span class="path">%USERPROFILE%\Kdock Inbox</span> holds files you received; keep it if you need them.</li>
   </ol>
 </section>
@@ -306,8 +306,8 @@
   <p>Lookit checks for a new version by itself. It never installs one without asking you.</p>
   <h3>How it works</h3>
   <ol>
-    <li>About one minute after Lookit starts, and then every 6 hours, Lookit asks Decimal's update server (ProductHub) for a newer version. It sends the product name, your version, and a code made from this PC's hardware. It sends no files, chats or names.</li>
-    <li>When there is a newer version, Lookit downloads it in the background and checks that Decimal signed it and that the file is complete.</li>
+    <li>About one minute after Lookit starts, and then every 6 hours, Lookit asks Decimal Corp's update server for a newer version. It sends the product name, your version, and a code made from this PC's hardware. It sends no files, chats or names.</li>
+    <li>When there is a newer version, Lookit downloads it in the background and checks that Decimal Corp signed it and that the file is complete.</li>
     <li>Then the dock shows <b>Update 1.x</b>, and Settings shows the new version with its notes.</li>
   </ol>
   <h3>Install an update</h3>
@@ -320,10 +320,10 @@
   <h3>When it does not work</h3>
   <table class="grid">
     <tr><th>Message</th><th>What to do</th></tr>
-    <tr><td>Lookit can't replace itself because its folder is read-only.</td><td>Move <code>Kdock.App.exe</code> to a folder you can write to (see chapter 2), or download the new version from ProductHub. Nothing was changed.</td></tr>
+    <tr><td>Lookit can't replace itself because its folder is read-only.</td><td>Move the Lookit program file to a folder you can write to (see chapter 2), or download the new version from the Decimal Corp website, https://decimalcorp.runasp.net/downloads. Nothing was changed.</td></tr>
     <tr><td>Couldn't reach the update server.</td><td>Check the internet connection. Lookit tries again later.</td></tr>
     <tr><td>The downloaded update didn't check out.</td><td>Nothing was installed. Lookit downloads it again at the next check.</td></tr>
-    <tr><td>The update couldn't be installed.</td><td>Lookit was left as it was. Try again, or download the new version from ProductHub.</td></tr>
+    <tr><td>The update couldn't be installed.</td><td>Lookit was left as it was. Try again, or download the new version from the Decimal Corp website, https://decimalcorp.runasp.net/downloads.</td></tr>
   </table>
   <div class="note"><b>Note.</b> Your desk ID, people, notes, apps and settings are kept when Lookit updates. The old version is deleted at the next start.</div>
 </section>
