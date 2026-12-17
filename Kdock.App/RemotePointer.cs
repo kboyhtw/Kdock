@@ -28,10 +28,10 @@ sealed class RemotePointer
         CursorInfo info = new() { cbSize = Marshal.SizeOf<CursorInfo>() };
         if (!GetCursorInfo(ref info))
             return false;
-        Rectangle screen = System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? Rectangle.Empty;
+        Rectangle screen = PointerSpace.ScreenBounds;
         bool showing = (info.flags & 1) != 0 && screen.Width > 1 && screen.Contains(info.x, info.y);
-        int nextX = info.x - screen.X;
-        int nextY = info.y - screen.Y;
+        int nextX = PointerSpace.ToPictureX(info.x);
+        int nextY = PointerSpace.ToPictureY(info.y);
         long now = Environment.TickCount64;
         bool shapeDue = info.hCursor != _cursor || now - _shapeTick > 400;
         byte[]? image = null;

@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="People"
         Icon="pack://application:,,,/Resources/kdock.ico"
+        ShowInTaskbar="True"
         Width="1180"
         Height="740"
         MinWidth="920"
@@ -25,7 +26,7 @@
                         <Button Content="✕" Click="CloseClick" Style="{StaticResource CaptionCloseButton}" ToolTip="Close"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                        <TextBlock Text="&#xE716;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <Image Source="pack://application:,,,/Resources/lookit-icon.png" Width="28" Height="28" Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality"/>
                         <TextBlock Text="People" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         <TextBlock x:Name="PresenceText" Text="Offline" Style="{StaticResource CaptionLabel}" VerticalAlignment="Center" Margin="12,0,0,0"/>
                     </StackPanel>
@@ -51,27 +52,23 @@
                             </DockPanel>
                             <TextBlock x:Name="LocalEndpointText" Style="{StaticResource CaptionLabel}" TextWrapping="Wrap" Margin="0,0,0,12"/>
                             <TextBlock Text="Search" Style="{StaticResource CaptionLabel}" Margin="0,0,0,6"/>
-                            <TextBox x:Name="SearchBox" Height="36" Tag="Name or desk ID" ToolTip="Filter this list by name or desk ID" TextChanged="SearchChanged"/>
+                            <TextBox x:Name="SearchBox" Height="36" Tag="Name or ID" ToolTip="Find a device by name or ID (Ctrl+F)" TextChanged="SearchChanged"/>
                             <TextBlock Text="Connect to a PC" Style="{StaticResource CaptionLabel}" Margin="0,12,0,6"/>
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Content="Connect" Click="NewChatClick" Margin="8,0,0,0" Style="{StaticResource AccentButton}" Padding="14,7"/>
-                                <TextBox x:Name="NewChatBox" Height="36" Tag="10-digit desk ID or 192.168.1.25" ToolTip="Enter a 10-digit desk ID, or a LAN address such as 192.168.1.25" KeyDown="NewChatKeyDown"/>
+                                <TextBox x:Name="NewChatBox" Height="36" Tag="10-digit ID or 192.168.1.25" ToolTip="Enter a 10-digit ID, or a local network address such as 192.168.1.25" KeyDown="NewChatKeyDown"/>
                             </DockPanel>
                             <Button Content="Second window on this PC" Click="SecondWindowClick" Margin="0,10,0,0"/>
                             <TextBlock Text="Chat" Style="{StaticResource SectionLabel}" Margin="0,18,0,4"/>
                         </StackPanel>
                         <ListBox x:Name="PeopleList" Grid.Row="1" Margin="0,0,0,8" ScrollViewer.VerticalScrollBarVisibility="Auto" ItemsSource="{Binding People}" SelectionChanged="PeopleSelectionChanged" PreviewMouseRightButtonDown="PeopleRightClick" ContextMenuOpening="PeopleMenuOpening">
                             <ListBox.ContextMenu>
-                                <ContextMenu>
-                                    <MenuItem Header="Add to favorites" Click="AddFavoriteMenuClick"/>
-                                    <MenuItem Header="Remove from favorites" Click="RemoveFavoriteMenuClick"/>
-                                    <MenuItem Header="Delete" Click="DeletePersonMenuClick"/>
-                                </ContextMenu>
+                                <ContextMenu/>
                             </ListBox.ContextMenu>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <DockPanel LastChildFill="True">
-                                        <Button DockPanel.Dock="Right" Content="{Binding Star}" Click="FavoriteClick" PreviewMouseLeftButtonDown="FavoritePreview" Tag="{Binding}" Style="{StaticResource GhostButton}" Padding="6,2" FontSize="14" VerticalAlignment="Center"/>
+                                        <Button DockPanel.Dock="Right" Content="{Binding Star}" Click="FavoriteClick" PreviewMouseLeftButtonDown="FavoritePreview" Tag="{Binding}" Style="{StaticResource GhostButton}" Padding="6,2" FontSize="14" VerticalAlignment="Center" ToolTip="Star this device to keep it near the top" AutomationProperties.Name="Star"/>
                                         <Grid Width="40" Height="40" Margin="0,0,10,0" VerticalAlignment="Center">
                                             <Ellipse Fill="{DynamicResource AvatarBrush}"/>
                                             <TextBlock Text="{Binding Initials}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13" Foreground="White"/>
@@ -93,17 +90,18 @@
                                         </Grid>
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding SmallText}" FontSize="11" Foreground="{DynamicResource SubtleTextBrush}" TextTrimming="CharacterEllipsis"/>
                                             <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                                                 <TextBlock Text="{Binding PresenceLabel}" FontSize="12" Foreground="{DynamicResource SubtleTextBrush}"/>
                                                 <TextBlock Text=" · " FontSize="12" Foreground="{DynamicResource SubtleTextBrush}"/>
                                                 <TextBlock Text="{Binding TrustLabel}" FontSize="12">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="#C8A335"/>
+                                                            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}"/>
                                                             <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsTrusted}" Value="True">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource OnlineBrush}"/>
-                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Access}" Value="Always"><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/></DataTrigger>
+<DataTrigger Binding="{Binding Access}" Value="Full"><Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger>
+<DataTrigger Binding="{Binding Access}" Value="Blocked"><Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/></DataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
                                                     </TextBlock.Style>
@@ -114,11 +112,11 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                        <StackPanel Grid.Row="2" Margin="0,12,0,0">
-                            <TextBlock Text="Meeting server" Style="{StaticResource CaptionLabel}" Margin="0,0,0,6"/>
-                            <TextBlock x:Name="ServerStatusText" Text="Not checked" Style="{StaticResource CaptionLabel}" TextWrapping="Wrap"/>
-                            <Button Content="Open settings" Click="OpenSettingsClick" Margin="0,10,0,0"/>
-                        </StackPanel>
+                        <TextBlock x:Name="EmptyText" Grid.Row="1" Visibility="Collapsed" TextWrapping="Wrap" VerticalAlignment="Top" Margin="4,12,4,0" Foreground="{DynamicResource MutedTextBrush}"/>
+                        <DockPanel Grid.Row="2" Margin="0,12,0,0">
+                            <Button DockPanel.Dock="Right" Content="History" Click="HistoryClick" Margin="8,0,0,0" Padding="14,6" ToolTip="Everything that happened with all devices"/>
+                            <Button Content="Settings" Click="OpenSettingsClick"/>
+                        </DockPanel>
                     </Grid>
                 </Border>
                 <Border Grid.Column="1" Background="{DynamicResource SurfaceBrush}" Padding="0">
@@ -131,6 +129,7 @@
                         <Border Grid.Row="0" Padding="20,14" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Background="{DynamicResource SurfaceRaisedBrush}">
                             <DockPanel>
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="Details" Click="DetailsClick" Style="{StaticResource ToolbarButton}" ToolTip="Name, star, access, history and more for this device"/>
                                     <Button Content="Files" Click="FilesClick" Style="{StaticResource ToolbarButton}"/>
                                     <Button Content="Watch" Click="WatchScreenClick" Style="{StaticResource ToolbarButton}"/>
                                     <Button Content="Share" Click="ShareScreenClick" Style="{StaticResource ToolbarButton}"/>
@@ -140,6 +139,19 @@
                                 <StackPanel>
                                     <TextBlock x:Name="ConversationTitle" Text="Select a person" FontSize="16" FontWeight="SemiBold"/>
                                     <TextBlock x:Name="ConversationStatus" Text="No active session" Style="{StaticResource CaptionLabel}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="EndingBanner" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Top" Margin="16,12" Padding="16,12" CornerRadius="10" Background="{DynamicResource SurfaceCardBrush}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1" Panel.ZIndex="5">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                                    <Button x:Name="EndingRetry" Content="Try again" Click="EndingRetryClick" Style="{StaticResource AccentButton}" Padding="14,6"/>
+                                    <Button Content="Dismiss" Click="EndingDismissClick" Padding="14,6" Margin="8,0,0,0"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock x:Name="EndingTitle" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="EndingText" TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}" Margin="0,2,0,0"/>
+                                    <TextBlock x:Name="EndingNext" TextWrapping="Wrap" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </DockPanel>
                         </Border>

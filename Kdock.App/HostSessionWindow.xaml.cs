@@ -56,7 +56,8 @@ public partial class HostSessionWindow : Window
     {
         PermissionRequest? pending = _session.Requests.LastOrDefault(item => item.IsPending && item.ReplySession != null);
         WhoText.Text = DisplayName();
-        PendingPanel.Visibility = pending != null ? Visibility.Visible : Visibility.Collapsed;
+        // The question itself is shown once, by the access prompt window; this panel never repeats it.
+        PendingPanel.Visibility = Visibility.Collapsed;
         PendingText.Text = pending == null
             ? string.Empty
             : pending.Kind switch
@@ -72,6 +73,9 @@ public partial class HostSessionWindow : Window
         {
             _syncing = true;
             ClipboardCheck.IsChecked = _session.ClipboardAllowed;
+            ModePanel.Visibility = _session.IsHostingScreen ? Visibility.Visible : Visibility.Collapsed;
+            ViewOnlyRadio.IsChecked = !_session.PeerMayControl;
+            ControlRadio.IsChecked = _session.PeerMayControl;
             _syncing = false;
         }
         bool live = pending != null || _session.IsHostingScreen || _session.IsHostingFiles;
@@ -89,6 +93,10 @@ public partial class HostSessionWindow : Window
         string id = _session.PeerKey;
         if (string.IsNullOrWhiteSpace(id))
             id = _session.RemoteAddress;
+        string digits = new string(id.Where(char.IsDigit).ToArray());
+        Kdock.App.Access.Contact? known = digits.Length == 10 ? App.Contacts.FindById(digits) : null;
+        if (known != null && !string.IsNullOrWhiteSpace(known.Name))
+            return known.Name;
         return _session.Inbox.NameFor(id);
     }
 
@@ -108,6 +116,13 @@ public partial class HostSessionWindow : Window
 
     private async void StopScreenClick(object sender, RoutedEventArgs e) => await _session.RevokeScreenAsync();
 
+    private async void DisconnectClick(object sender, RoutedEventArgs e)
+    {
+        DisconnectButton.IsEnabled = false;
+        await _session.DisconnectAsync(userInitiated: true);
+        Close();
+    }
+
     private async void StopFilesClick(object sender, RoutedEventArgs e) => await _session.RevokeFilesAsync();
 
     private async void ClipboardChanged(object sender, RoutedEventArgs e)
@@ -115,6 +130,13 @@ public partial class HostSessionWindow : Window
         if (!_ready || _syncing)
             return;
         await _session.SetClipboardAllowedAsync(ClipboardCheck.IsChecked == true);
+    }
+
+    private async void ModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_ready || _syncing)
+            return;
+        await _session.SetPeerControlAsync(ControlRadio.IsChecked == true);
     }
 
     private void HideClick(object sender, RoutedEventArgs e) => Hide();

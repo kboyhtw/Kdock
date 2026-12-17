@@ -9,4 +9,10 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Shared with the clients so the login signature cannot drift. Compiled as links so this project keeps no reference to Kdock.Wire
+         (the old Kdock project copies Kdock.Meeting.dll loose and needs no other assembly). -->
+    <Compile Include="..\Kdock.Wire\P256.cs" Link="Shared\P256.cs" />
+    <Compile Include="..\Kdock.Wire\ServerAuth.cs" Link="Shared\ServerAuth.cs" />
+  </ItemGroup>
 </Project>

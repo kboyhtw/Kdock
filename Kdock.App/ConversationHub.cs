@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Kdock.App.Access;
 using Kdock.Wire;
 
 namespace Kdock.App;
@@ -85,41 +86,102 @@ public sealed class ConversationHub : IAsyncDisposable
         string canonical = ConversationViewModel.CanonicalKey(key);
         if (canonical.Length == 0)
             canonical = "session";
-        ConversationViewModel? created = null;
+        ConversationViewModel? created;
         lock (_gate)
         {
             ConversationViewModel? existing = FindLocked(canonical);
             if (existing != null)
                 return existing;
-            ConversationViewModel vm = new(_dataDirectory, Inbox, canonical);
-            _sessions[canonical] = vm;
-            Wire(vm);
-            created = vm;
+            created = CreateLocked(canonical);
         }
         SessionCreated?.Invoke(created);
         return created;
     }
 
-    public ConversationViewModel ForIncoming(string remoteAddress, string? peerDeskId = null)
+    private ConversationViewModel CreateLocked(string canonical)
     {
-        string desk = Digits(peerDeskId ?? string.Empty);
-        string primary = desk.Length == 10 ? desk : remoteAddress;
+        ConversationViewModel vm = new(_dataDirectory, Inbox, canonical) { Center = Center };
+        _sessions[canonical] = vm;
+        Wire(vm);
+        return vm;
+    }
+
+    /// <summary>The access rules every conversation uses. Set once at start.</summary>
+    public AccessCenter? Center
+    {
+        get => _center;
+        set
+        {
+            _center = value;
+            if (value != null)
+            {
+                value.LinkCut += key => FindByKey(key)?.StopRedial();
+                value.AccessLowered += key =>
+                {
+                    ConversationViewModel? vm = FindByKey(key);
+                    if (vm != null)
+                        _ = vm.DropSharingAsync();
+                };
+            }
+            Shell.Center = value;
+            lock (_gate)
+                foreach (ConversationViewModel vm in _sessions.Values)
+                    vm.Center = value;
+        }
+    }
+
+    private AccessCenter? _center;
+
+    private readonly Dictionary<string, ConversationViewModel> _byKey = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The conversation for a negotiated link. Found by the verified key, never by the address or by an ID the other side only claims.
+    /// A new key gets a new conversation (named after its verified ID, the old chat file for that ID is reused).
+    /// </summary>
+    public ConversationViewModel ForLink(GatedSession link)
+    {
+        string key = link.Key;
+        string id = Digits(link.PeerDeskId);
+        string name = id.Length == 10 ? id : link.Address;
+        ConversationViewModel vm;
+        ConversationViewModel? created = null;
         lock (_gate)
         {
-            ConversationViewModel? live = FindLocked(primary) ?? FindLocked(remoteAddress);
-            if (live != null)
+            if (_byKey.TryGetValue(key, out ConversationViewModel? known))
+                return known;
+            ConversationViewModel? byName = FindLocked(ConversationViewModel.CanonicalKey(name));
+            string? boundKey = byName == null ? null : _byKey.FirstOrDefault(p => ReferenceEquals(p.Value, byName)).Key;
+            bool approved = Center?.Contacts.FindById(id)?.Key is string stored && stored.Equals(key, StringComparison.OrdinalIgnoreCase);
+            if (byName == null)
+                vm = created = CreateLocked(ConversationViewModel.CanonicalKey(name));
+            else if (boundKey == null || approved)
             {
-                AliasLocked(live, primary);
-                AliasLocked(live, remoteAddress);
-                return live;
+                // Same ID and no other key owns this chat (or the user approved the new key): the chat goes on.
+                if (boundKey != null)
+                    _byKey.Remove(boundKey);
+                vm = byName;
             }
+            else
+            {
+                // Another key claims an ID that belongs to a different key: it gets its own, separate chat.
+                string own = ConversationViewModel.CanonicalKey("peer-" + new string(key[..Math.Min(16, key.Length)].ToLowerInvariant().Select(ch => char.IsDigit(ch) ? (char)('k' + (ch - '0')) : ch).ToArray()));
+                vm = _sessions.TryGetValue(own, out ConversationViewModel? separate) ? separate : (created = CreateLocked(own));
+            }
+            _byKey[key] = vm;
         }
-
-        ConversationViewModel created = Get(primary);
-        lock (_gate)
-            AliasLocked(created, remoteAddress);
-        return created;
+        if (created != null)
+            SessionCreated?.Invoke(created);
+        return vm;
     }
+
+    public ConversationViewModel? FindByKey(string key)
+    {
+        lock (_gate)
+            return _byKey.TryGetValue(key, out ConversationViewModel? vm) ? vm : null;
+    }
+
+    /// <summary>The conversation whose live link has this verified key.</summary>
+    public ConversationViewModel? FindLiveByKey(string key) => FindByKey(key) is { IsLive: true } vm ? vm : null;
 
     private void AliasLocked(ConversationViewModel live, string key)
     {

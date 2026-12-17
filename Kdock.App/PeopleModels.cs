@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
+using Kdock.App.Access;
 
 namespace Kdock.App;
 
@@ -20,7 +21,7 @@ public enum Presence
 public sealed class PersonRecord : INotifyPropertyChanged
 {
     private bool _isFavorite;
-    private bool _isTrusted;
+    private AccessLevel _access;
     private Presence _presence;
 
     public string DeskId { get; set; } = string.Empty;
@@ -38,18 +39,21 @@ public sealed class PersonRecord : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Star)));
         }
     }
-    public bool IsTrusted
+    public AccessLevel Access
     {
-        get => _isTrusted;
+        get => _access;
         set
         {
-            if (_isTrusted == value)
+            if (_access == value)
                 return;
-            _isTrusted = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsTrusted)));
+            _access = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Access)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TrustLabel)));
         }
     }
+    /// <summary>The device key (empty until the first connection).</summary>
+    public string Key { get; set; } = string.Empty;
+    public string OwnName { get; set; } = string.Empty;
     public Presence Presence
     {
         get => _presence;
@@ -64,10 +68,13 @@ public sealed class PersonRecord : INotifyPropertyChanged
     }
     public DateTime LastSeenUtc { get; set; }
     public string Star => IsFavorite ? "★" : "☆";
-    public string TrustLabel => IsTrusted ? "Trusted" : "Code once";
+    public string TrustLabel => AccessWords.For(Access);
+    /// <summary>The ID as title, with the name the device calls itself as small text (only when we saved no name).</summary>
+    public string SmallText => HasAlias ? AppState.FormatDeskId(new string(DeskId.Where(char.IsDigit).ToArray())) : (!string.IsNullOrWhiteSpace(OwnName) ? "calls itself \"" + OwnName + "\"" : string.Empty);
+    public bool HasAlias { get; set; }
     public string PresenceLabel => Presence switch
     {
-        Presence.Online => "Available",
+        Presence.Online => "Online",
         Presence.InSession => "Connected",
         _ => "Offline"
     };
@@ -87,135 +94,37 @@ public sealed class PersonRecord : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
+/// <summary>The People window's view of the shared contact store (favourites, recent, rename, access, remove).</summary>
 public sealed class PeopleStore
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
+    private readonly ContactStore _contacts;
 
-    private readonly string _favoritesPath;
-    private readonly string _recentPath;
-    private readonly string _trustedPath;
-    private readonly object _gate = new();
-    private readonly HashSet<string> _favorites;
-    private readonly HashSet<string> _trusted;
-    private readonly List<string> _recent;
+    public PeopleStore(ContactStore contacts) => _contacts = contacts;
 
-    public PeopleStore(string dataDirectory)
-    {
-        _favoritesPath = Path.Combine(dataDirectory, "favorites.json");
-        _recentPath = Path.Combine(dataDirectory, "recent.json");
-        _trustedPath = Path.Combine(dataDirectory, "trusted.json");
-        _favorites = LoadSet(_favoritesPath);
-        _trusted = LoadSet(_trustedPath);
-        _recent = LoadList(_recentPath);
-    }
+    public ContactStore Contacts => _contacts;
 
-    public IReadOnlyCollection<string> Favorites => _favorites;
-    public IReadOnlyCollection<string> Trusted => _trusted;
-    public IReadOnlyList<string> Recent => _recent;
+    public IReadOnlyCollection<string> Favorites => _contacts.All().Where(c => c.Favorite).Select(c => c.Id).ToList();
 
-    public void SetFavorite(string deskId, bool value)
-    {
-        lock (_gate)
-        {
-            if (value)
-                _favorites.Add(deskId);
-            else
-                _favorites.Remove(deskId);
-            SaveSet(_favoritesPath, _favorites);
-        }
-    }
+    /// <summary>Newest first.</summary>
+    public IReadOnlyList<string> Recent => _contacts.All().OrderByDescending(c => c.LastSeen).Select(c => c.Id).ToList();
 
-    public void Remove(string deskId)
-    {
-        lock (_gate)
-        {
-            _favorites.Remove(deskId);
-            _trusted.Remove(deskId);
-            _recent.RemoveAll(item => item.Equals(deskId, StringComparison.OrdinalIgnoreCase));
-            SaveSet(_favoritesPath, _favorites);
-            SaveSet(_trustedPath, _trusted);
-            SaveList(_recentPath, _recent);
-        }
-    }
+    public void SetFavorite(string deskId, bool value) => _contacts.SetFavoriteById(deskId, value);
 
-    public void AddRecent(string deskId)
-    {
-        lock (_gate)
-        {
-            _recent.Remove(deskId);
-            _recent.Insert(0, deskId);
-            if (_recent.Count > 50)
-                _recent.RemoveRange(50, _recent.Count - 50);
-            SaveList(_recentPath, _recent);
-        }
-    }
+    public void Remove(string deskId) => _contacts.RemoveById(deskId);
 
-    public void SetTrusted(string deskId, bool value)
-    {
-        lock (_gate)
-        {
-            if (value)
-                _trusted.Add(deskId);
-            else
-                _trusted.Remove(deskId);
-            SaveSet(_trustedPath, _trusted);
-        }
-    }
+    public void SetName(string deskId, string name) => _contacts.SetNameById(deskId, name);
 
-    private static HashSet<string> LoadSet(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-                return new HashSet<string>(JsonSerializer.Deserialize<List<string>>(File.ReadAllText(path), JsonOptions) ?? [], StringComparer.OrdinalIgnoreCase);
-        }
-        catch (JsonException)
-        {
-        }
-        return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    }
+    public void SetAccess(string deskId, AccessLevel access) => _contacts.SetAccessById(deskId, access);
 
-    private static List<string> LoadList(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-                return JsonSerializer.Deserialize<List<string>>(File.ReadAllText(path), JsonOptions) ?? [];
-        }
-        catch (JsonException)
-        {
-        }
-        return [];
-    }
-
-    private static void SaveSet(string path, IEnumerable<string> values)
-    {
-        Save(path, values.OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToList());
-    }
-
-    private static void SaveList(string path, IEnumerable<string> values)
-    {
-        Save(path, values.ToList());
-    }
-
-    private static void Save<T>(string path, T value)
-    {
-        string temporaryPath = path + ".tmp";
-        File.WriteAllText(temporaryPath, JsonSerializer.Serialize(value, JsonOptions));
-        File.Move(temporaryPath, path, true);
-    }
+    public void AddRecent(string deskId) => _contacts.Ensure(deskId);
 }
 
 public sealed class PeopleViewModel
 {
-    public PeopleViewModel(AppState state)
+    public PeopleViewModel(AppState state, ContactStore contacts)
     {
         State = state;
-        Store = new PeopleStore(state.DataDirectory);
+        Store = new PeopleStore(contacts);
         People = new ObservableCollection<PersonRecord>();
     }
 
@@ -225,7 +134,7 @@ public sealed class PeopleViewModel
     public ObservableCollection<PersonRecord> People { get; }
     public IEnumerable<PersonRecord> Favorites => People.Where(person => person.IsFavorite);
     public IEnumerable<PersonRecord> OnNetwork => People.Where(person => person.LastSeenUtc != default);
-    public IEnumerable<PersonRecord> Recent => People.Where(person => Store.Recent.Contains(person.DeskId, StringComparer.OrdinalIgnoreCase));
+    public IEnumerable<PersonRecord> Recent => People.Where(person => person.LastSeenUtc != default);
 
     public void Upsert(PersonRecord person)
     {
@@ -238,10 +147,14 @@ public sealed class PeopleViewModel
 
         existing.DisplayName = person.DisplayName;
         existing.LastAddress = person.LastAddress;
-        existing.Presence = person.Presence;
+        if (existing.Presence != Presence.InSession)
+            existing.Presence = person.Presence;
         existing.LastSeenUtc = person.LastSeenUtc;
-        existing.IsFavorite |= person.IsFavorite;
-        existing.IsTrusted |= person.IsTrusted;
+        existing.IsFavorite = person.IsFavorite;
+        existing.Access = person.Access;
+        existing.Key = person.Key;
+        existing.OwnName = person.OwnName;
+        existing.HasAlias = person.HasAlias;
     }
 
     public void Remove(string deskId)

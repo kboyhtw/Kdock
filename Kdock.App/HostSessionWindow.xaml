@@ -34,6 +34,16 @@
                     </StackPanel>
                 </Border>
 
+                <Border x:Name="ModePanel" Visibility="Collapsed" Background="{DynamicResource SurfaceCardBrush}" CornerRadius="10" Padding="14" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="What they can do on your screen" FontWeight="SemiBold"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <RadioButton x:Name="ViewOnlyRadio" Content="View only" GroupName="mode" Margin="0,0,16,0" Checked="ModeChanged"/>
+                            <RadioButton x:Name="ControlRadio" Content="Control" GroupName="mode" Checked="ModeChanged"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
                 <Border x:Name="ClipboardPanel" Background="{DynamicResource SurfaceCardBrush}" CornerRadius="10" Padding="14" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Margin="0,0,0,12">
                     <StackPanel>
                         <TextBlock Text="Clipboard for this session" FontWeight="SemiBold"/>
@@ -55,6 +65,8 @@
                         <Button Content="Stop file access" Click="StopFilesClick" Margin="0,12,0,0" Padding="12,8"/>
                     </StackPanel>
                 </Border>
+
+                <Button x:Name="DisconnectButton" Content="Disconnect" Click="DisconnectClick" Margin="0,16,0,0" Padding="12,8" ToolTip="End this connection now. They must ask again to come back."/>
             </StackPanel>
         </DockPanel>
     </Border>

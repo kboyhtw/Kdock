@@ -10,6 +10,7 @@ using System.Windows.Input;
 using System.Windows.Data;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
+using Kdock.App.Access;
 using Kdock.Wire;
 using Microsoft.Win32;
 
@@ -34,7 +35,8 @@ public partial class PeopleWindow : Window
         _dock = dock;
         InitializeComponent();
         WindowSkin.Apply(this);
-        _viewModel = new PeopleViewModel(App.State);
+        TaskbarIdentity.Separate(this, "Decimal.Lookit.People");
+        _viewModel = new PeopleViewModel(App.State, App.Contacts);
         _meetingClient = App.Meeting;
         _conversation = App.Sessions.Shell;
         App.Sessions.RemoteFrame += SessionFrameReceived;
@@ -46,17 +48,17 @@ public partial class PeopleWindow : Window
         App.Sessions.ViewEnded += SessionViewEnded;
         App.Sessions.FilesClosed += SessionFilesClosed;
         App.Sessions.Changed += SessionsChanged;
+        App.Contacts.Changed += ContactsChanged;
         App.Sessions.SessionCreated += AttachRestore;
         foreach (ConversationViewModel session in App.Sessions.All)
             AttachRestore(session);
         DataContext = _viewModel;
         ConversationList.ItemsSource = _conversation.Transcript;
-        LocalEndpointText.Text = "LAN endpoint: starting...";
+        LocalEndpointText.Text = "Starting...";
         _presenceTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         _presenceTimer.Tick += PresenceTimerTick;
         Loaded += LoadedHandler;
         Closed += ClosedHandler;
-        _meetingClient.ServerConnectionChanged += ServerConnectionChanged;
     }
 
     private void CloseClick(object sender, RoutedEventArgs e)
@@ -125,25 +127,24 @@ public partial class PeopleWindow : Window
         EmojiPopup.IsOpen = !EmojiPopup.IsOpen;
     }
 
-    private void CopyIdClick(object sender, RoutedEventArgs e)
-    {
-        System.Windows.Clipboard.SetText(App.State.DeskId);
-    }
-
     private void LoadedHandler(object sender, RoutedEventArgs e)
     {
         _peopleView = CollectionViewSource.GetDefaultView(_viewModel.People);
         _peopleView.Filter = FilterPerson;
+        if (_peopleView is ListCollectionView sorted)
+            sorted.CustomSort = DeviceOrder.Instance;
         try
         {
+            if (App.State.IsCustomData)
+                throw new InvalidOperationException("Discovery is off with --data.");
             _discovery = new NetworkDiscovery(App.State);
             _discovery.BeaconReceived += BeaconReceived;
             _discovery.Start();
-            PresenceText.Text = "LAN discovery active";
+            PresenceText.Text = "Looking for PCs on your network";
         }
         catch (Exception)
         {
-            PresenceText.Text = "LAN discovery unavailable";
+            PresenceText.Text = "Not looking for PCs on your network";
         }
 
         _presenceTimer.Start();
@@ -156,17 +157,15 @@ public partial class PeopleWindow : Window
             ? App.LanListener.Port == Protocol.LanPort
                 ? $"This PC listens on port {App.LanListener.Port}"
                 : $"Test window. From the first window, connect to 127.0.0.1:{App.LanListener.Port}"
-            : $"Port {Protocol.LanPort} is already in use. Close the other Kdock, or use the second window.";
-        ApplyServerStatus(_meetingClient.IsServerConnected);
+            : $"Port {Protocol.LanPort} is already in use. Close the other {Brand.Name}, or use the second window.";
         App.IsPeopleOpen = true;
         LoadSavedPeople();
         OpenIncomingChat();
         _ = CheckPresenceAsync();
     }
 
-    public Task AcceptIncomingCall(IncomingCall call) => HandleIncomingCallAsync(call);
-
-    public Task ShowPairCode(string fromId, string code) => HandlePairRequestAsync(fromId, code);
+    /// <summary>A call the access step already accepted: show it. Never asks anything and never takes focus.</summary>
+    public Task ShowAcceptedCall(ConversationViewModel peer, IncomingCall call) => HandleIncomingCallAsync(peer, call);
 
     private void OpenSettingsClick(object sender, RoutedEventArgs e)
     {
@@ -184,32 +183,40 @@ public partial class PeopleWindow : Window
         ConversationStatus.Text = "Sent to their Inbox (" + person.DisplayName + ")";
     }
 
-    private async Task HandleIncomingCallAsync(IncomingCall call)
+    private async Task HandleIncomingCallAsync(ConversationViewModel peer, IncomingCall call)
     {
         try
         {
-            ConversationViewModel peer = await Dispatcher.InvokeAsync(() =>
-            {
-                _activePerson = RememberPerson(call.FromId);
-                return UsePeer(call.FromId);
-            });
-            MeetingSessionTransport session = await _meetingClient.JoinSessionAsync(call.Token, _stop.Token);
-            await peer.AcceptSessionAsync(session, call.FromId);
             await Dispatcher.InvokeAsync(() =>
             {
-                MarkTrusted(call.FromId);
-                ConversationTitle.Text = _activePerson?.DisplayName ?? call.FromId;
-                ConversationStatus.Text = "Connected · trusted device. Next time no code.";
+                string id = Digits(peer.RemoteDeskId);
+                _activePerson = RememberPerson(id.Length == 10 ? id : call.FromId);
+                UsePeer(_activePerson.DeskId);
+                ConversationTitle.Text = _activePerson.DisplayName;
+                ConversationStatus.Text = "Connected";
+                RefreshList();
             });
         }
         catch (Exception ex)
         {
-            await Dispatcher.InvokeAsync(() => ConversationStatus.Text = ex.Message);
+            await Dispatcher.InvokeAsync(() => ConversationStatus.Text = FriendlyError(ex));
         }
     }
 
+    private static string FriendlyError(Exception ex) => ex switch
+    {
+        ChangedKeyException => ex.Message,
+        AccessDeniedException => ex.Message,
+        OperationCanceledException => "Cancelled",
+        _ => ex.Message
+    };
+
     private void ClosedHandler(object? sender, EventArgs e)
     {
+        foreach (RemoteWindow remote in _remoteWindows.Values.ToList())
+            remote.Close();
+        foreach (FilesWindow files in _filesWindows.Values.ToList())
+            files.Close();
         _stop.Cancel();
         _presenceTimer.Stop();
         if (_discovery != null)
@@ -224,23 +231,12 @@ public partial class PeopleWindow : Window
         App.Sessions.ViewEnded -= SessionViewEnded;
         App.Sessions.FilesClosed -= SessionFilesClosed;
         App.Sessions.Changed -= SessionsChanged;
+        App.Contacts.Changed -= ContactsChanged;
         App.Sessions.SessionCreated -= AttachRestore;
         foreach (ConversationViewModel session in App.Sessions.All)
             session.RestoreSession = null;
-        _meetingClient.ServerConnectionChanged -= ServerConnectionChanged;
         App.IsPeopleOpen = false;
         _stop.Dispose();
-    }
-
-    private async Task HandlePairRequestAsync(string fromId, string code)
-    {
-        if (string.IsNullOrWhiteSpace(code) || code.Length != 6)
-        {
-            code = Random.Shared.Next(0, 1_000_000).ToString("D6");
-            await _meetingClient.RegisterPairCodeAsync(fromId, App.State.DeskId, code);
-        }
-        string who = App.Conversation.Inbox.NameFor(Digits(fromId).Length == 10 ? Digits(fromId) : fromId);
-        await Dispatcher.InvokeAsync(() => PairCodeWindow.ShowCode(this, who, code));
     }
 
     private void AttachRestore(ConversationViewModel session)
@@ -290,20 +286,33 @@ public partial class PeopleWindow : Window
         string deskId = Digits(id);
         if (deskId.Length == 0)
             deskId = id;
-        PersonRecord person = new()
-        {
-            DeskId = deskId,
-            DisplayName = _conversation.Inbox.NameFor(deskId),
-            LastAddress = IsLanAddress(id) ? id : string.Empty,
-            IsFavorite = _viewModel.Store.Favorites.Contains(deskId),
-            IsTrusted = _viewModel.Store.Trusted.Contains(deskId)
-        };
+        PersonRecord person = ToRecord(App.Contacts.Ensure(deskId));
+        if (IsLanAddress(id))
+            person.LastAddress = id;
         _viewModel.Upsert(person);
-        return person;
+        return _viewModel.People.First(item => item.DeskId.Equals(deskId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static PersonRecord ToRecord(Contact contact)
+    {
+        string id = contact.Id.Length > 0 ? contact.Id : contact.Key;
+        return new PersonRecord
+        {
+            DeskId = id,
+            DisplayName = contact.Shown.Length > 0 ? contact.Shown : id,
+            OwnName = contact.OwnName,
+            HasAlias = !string.IsNullOrWhiteSpace(contact.Name),
+            Key = contact.Key,
+            LastAddress = contact.LastAddress,
+            IsFavorite = contact.Favorite,
+            Access = contact.Access,
+            LastSeenUtc = contact.LastSeen
+        };
     }
 
     private async Task ConnectPersonAsync(PersonRecord person)
     {
+        HideEnding();
         _activePerson = person;
         UsePeer(person.DeskId);
         ConversationTitle.Text = person.DisplayName;
@@ -328,6 +337,11 @@ public partial class PeopleWindow : Window
             }
             return;
         }
+        if (App.Sessions.IsLive(person.DeskId) || (!string.IsNullOrWhiteSpace(person.Key) && App.Access.IsLive(person.Key)))
+        {
+            ConversationStatus.Text = "Connected";
+            return;
+        }
         ConversationStatus.Text = "Connecting...";
         string id = Digits(person.DeskId);
         if (_conversation.IsLive)
@@ -341,141 +355,29 @@ public partial class PeopleWindow : Window
         if (id.Length != 10 && !string.IsNullOrWhiteSpace(person.LastAddress) && IsLanAddress(person.LastAddress))
         {
             await _conversation.ConnectDirectAsync(person.LastAddress, _stop.Token);
-            MarkTrusted(person.DeskId);
-            ConversationStatus.Text = "Connected · trusted device";
+            ConversationStatus.Text = "Connected";
             return;
         }
         if (id.Length != 10)
         {
-            ConversationStatus.Text = "Enter a 10-digit desk ID, or a LAN address such as 192.168.1.25 or 127.0.0.1:12607.";
+            ConversationStatus.Text = "Enter a 10-digit ID, or a local network address such as 192.168.1.25 or 127.0.0.1:12607.";
             return;
         }
         if (!_meetingClient.IsServerConnected)
         {
-            ConversationStatus.Text = "This PC is not in the meeting yet. Wait until Meeting server says Connected, then try again.";
+            ConversationStatus.Text = "This PC is still connecting. Wait a few seconds, then try again.";
             return;
         }
-        bool trusted = _viewModel.Store.Trusted.Contains(id);
-        string? code = null;
-        if (!trusted)
-        {
-            ConversationStatus.Text = "Asking the other PC for a 6-digit code...";
-            string? askError = await _meetingClient.AskPairErrorAsync(App.State.DeskId, id, _stop.Token);
-            if (askError != null)
-            {
-                ConversationStatus.Text = askError;
-                return;
-            }
-            ConversationStatus.Text = "First connection — type the 6-digit code on the other PC.";
-            code = PairCodeWindow.AskCode(this, "Type the 6-digit code shown on the other PC. After this call they become a trusted device. Next time, no code.");
-            if (string.IsNullOrWhiteSpace(code))
-            {
-                ConversationStatus.Text = "Connection cancelled.";
-                return;
-            }
-        }
-
-        (string? token, string? callError) = await _meetingClient.CallDetailedAsync(App.State.DeskId, id, code, _stop.Token);
+        ConversationStatus.Text = "Calling... waiting for them to say yes.";
+        (string? token, string? callError) = await _meetingClient.CallDetailedAsync(id, _stop.Token);
         if (string.IsNullOrWhiteSpace(token))
         {
-            ConversationStatus.Text = callError ?? "The meeting server did not connect the call.";
+            ShowEnding(person, CallEnding.FromServerError(callError, person.DisplayName));
             return;
         }
 
-        MeetingSessionTransport session = await _meetingClient.JoinSessionAsync(token, _stop.Token);
-        await _conversation.AcceptSessionAsync(session, id);
-        MarkTrusted(id);
-        ConversationStatus.Text = trusted
-            ? "Connected · trusted device"
-            : "Connected · trusted. Next time no code.";
-    }
-
-    private void MarkTrusted(string deskId)
-    {
-        string id = Digits(deskId);
-        if (id.Length == 0)
-            id = deskId;
-        _viewModel.Store.SetTrusted(id, true);
-        PersonRecord? person = _viewModel.People.FirstOrDefault(item =>
-            item.DeskId.Equals(id, StringComparison.OrdinalIgnoreCase) || Digits(item.DeskId) == id);
-        if (person != null)
-        {
-            person.IsTrusted = true;
-            if (!string.IsNullOrWhiteSpace(person.DisplayName))
-                _conversation.Inbox.SetName(id, person.DisplayName);
-        }
-    }
-
-    private string? Prompt(string message)
-    {
-        Window dialog = new()
-        {
-            Title = "First connection",
-            Width = 420,
-            SizeToContent = SizeToContent.Height,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = this,
-            ResizeMode = ResizeMode.NoResize,
-            WindowStyle = WindowStyle.None,
-            Background = (System.Windows.Media.Brush)FindResource("SurfaceBrush")
-        };
-        System.Windows.Controls.TextBox box = new()
-        {
-            Height = 48,
-            Margin = new Thickness(0, 16, 0, 0),
-            MaxLength = 6,
-            FontSize = 22,
-            FontWeight = FontWeights.SemiBold,
-            TextAlignment = TextAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center
-        };
-        System.Windows.Controls.Button cancel = new()
-        {
-            Content = "Cancel",
-            Padding = new Thickness(16, 8, 16, 8),
-            Margin = new Thickness(0, 0, 8, 0)
-        };
-        System.Windows.Controls.Button ok = new()
-        {
-            Content = "Connect",
-            Padding = new Thickness(18, 8, 18, 8),
-            Style = (Style)FindResource("AccentButton")
-        };
-        cancel.Click += (_, _) => dialog.DialogResult = false;
-        ok.Click += (_, _) => dialog.DialogResult = true;
-        System.Windows.Controls.StackPanel footer = new()
-        {
-            Orientation = System.Windows.Controls.Orientation.Horizontal,
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
-            Margin = new Thickness(0, 20, 0, 0)
-        };
-        footer.Children.Add(cancel);
-        footer.Children.Add(ok);
-        System.Windows.Controls.StackPanel panel = new() { Margin = new Thickness(24) };
-        panel.Children.Add(new System.Windows.Controls.TextBlock
-        {
-            Text = "Enter the 6-digit code",
-            FontSize = 18,
-            FontWeight = FontWeights.SemiBold
-        });
-        panel.Children.Add(new System.Windows.Controls.TextBlock
-        {
-            Text = message,
-            TextWrapping = TextWrapping.Wrap,
-            Foreground = (System.Windows.Media.Brush)FindResource("MutedTextBrush"),
-            Margin = new Thickness(0, 8, 0, 0)
-        });
-        panel.Children.Add(box);
-        panel.Children.Add(footer);
-        dialog.Content = new System.Windows.Controls.Border
-        {
-            Background = (System.Windows.Media.Brush)FindResource("SurfaceRaisedBrush"),
-            BorderBrush = (System.Windows.Media.Brush)FindResource("BorderBrush"),
-            BorderThickness = new Thickness(1),
-            Child = panel
-        };
-        box.Loaded += (_, _) => box.Focus();
-        return dialog.ShowDialog() == true ? box.Text.Trim() : null;
+        await App.DialMeetingAsync(_conversation, token, id, _stop.Token);
+        ConversationStatus.Text = "Connected";
     }
 
     private void SessionFrameReceived(ConversationViewModel session, byte[] data, int width, int height)
@@ -570,7 +472,7 @@ public partial class PeopleWindow : Window
         if (!_remoteWindows.TryGetValue(key, out RemoteWindow? window))
         {
             ConversationViewModel bound = session;
-            window = new RemoteWindow(bound, () => _ = bound.RequestPermissionAsync("files")) { Owner = this };
+            window = new RemoteWindow(bound, () => _ = bound.RequestPermissionAsync("files"));
             window.Closed += (_, _) => _remoteWindows.Remove(key);
             _remoteWindows[key] = window;
         }
@@ -580,17 +482,20 @@ public partial class PeopleWindow : Window
 
     private void LoadSavedPeople()
     {
-        foreach (string id in _viewModel.Store.Favorites.Concat(_viewModel.Store.Recent).Concat(App.Sessions.ChatKeys).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (Contact contact in App.Contacts.All())
+            _viewModel.Upsert(ToRecord(contact));
+        foreach (string id in App.Sessions.ChatKeys)
         {
+            if (_viewModel.People.Any(item => item.DeskId.Equals(id, StringComparison.OrdinalIgnoreCase)))
+                continue;
             string digits = Digits(id);
             _viewModel.Upsert(new PersonRecord
             {
                 DeskId = id,
-                DisplayName = _conversation.Inbox.NameFor(digits.Length == 10 ? digits : id),
-                IsFavorite = _viewModel.Store.Favorites.Contains(id),
-                IsTrusted = _viewModel.Store.Trusted.Contains(digits.Length == 10 ? digits : id)
+                DisplayName = digits.Length == 10 ? AppState.FormatDeskId(digits) : id
             });
         }
+        RefreshList();
     }
 
     private void OpenIncomingChat()
@@ -635,18 +540,121 @@ public partial class PeopleWindow : Window
     {
         if (PeopleList.ContextMenu == null)
             return;
-        PersonRecord? person = PeopleList.SelectedItem as PersonRecord;
-        foreach (System.Windows.Controls.MenuItem item in PeopleList.ContextMenu.Items.OfType<System.Windows.Controls.MenuItem>())
+        if (PeopleList.SelectedItem is not PersonRecord person)
         {
-            if (item.Header is "Add to favorites")
-                item.Visibility = person is { IsFavorite: false } ? Visibility.Visible : Visibility.Collapsed;
-            else if (item.Header is "Remove from favorites")
-                item.Visibility = person is { IsFavorite: true } ? Visibility.Visible : Visibility.Collapsed;
-            else if (item.Header is "Delete")
-                item.IsEnabled = person != null;
-        }
-        if (person == null)
             e.Handled = true;
+            return;
+        }
+        System.Windows.Controls.ContextMenu menu = PeopleList.ContextMenu;
+        menu.Items.Clear();
+        menu.Items.Add(MenuItem(person.IsFavorite ? "Remove from favorites" : "Add to favorites", () => SetSelectedFavorite(!person.IsFavorite)));
+        menu.Items.Add(MenuItem("Rename", () => RenamePerson(person)));
+        menu.Items.Add(MenuItem("Details...", () => OpenDetails(person)));
+        System.Windows.Controls.MenuItem access = new() { Header = "Access" };
+        access.Items.Add(MenuItem("Asks first", () => ChooseAccess(person, AccessLevel.Ask), person.Access == AccessLevel.Ask));
+        access.Items.Add(MenuItem("Always allowed", () => ChooseAccess(person, AccessLevel.Always), person.Access == AccessLevel.Always));
+        menu.Items.Add(access);
+        if (person.Key.Length > 0 && App.Access.IsLive(person.Key))
+            menu.Items.Add(MenuItem("Disconnect", () => DisconnectPerson(person)));
+        menu.Items.Add(new System.Windows.Controls.Separator());
+        menu.Items.Add(person.Access == AccessLevel.Blocked
+            ? MenuItem("Unblock", () => ChooseAccess(person, AccessLevel.Ask))
+            : MenuItem("Block", () => BlockPerson(person)));
+        menu.Items.Add(MenuItem("Remove", () => RemovePerson(person)));
+    }
+
+    private static System.Windows.Controls.MenuItem MenuItem(string header, Action click, bool isChecked = false)
+    {
+        System.Windows.Controls.MenuItem item = new() { Header = header, IsChecked = isChecked };
+        item.Click += (_, _) => click();
+        return item;
+    }
+
+    private void RenamePerson(PersonRecord person)
+    {
+        string? name = AskText("Rename", "Name for this device", person.HasAlias ? person.DisplayName : string.Empty);
+        if (name == null)
+            return;
+        _viewModel.Store.SetName(person.DeskId, name);
+        person.DisplayName = string.IsNullOrWhiteSpace(name) ? AppState.FormatDeskId(Digits(person.DeskId)) : name.Trim();
+        person.HasAlias = !string.IsNullOrWhiteSpace(name);
+        ReloadPeople();
+    }
+
+    private async void ChooseAccess(PersonRecord person, AccessLevel level)
+    {
+        Contact? contact = App.Contacts.FindById(person.DeskId);
+        if (contact != null && contact.Key.Length > 0)
+            App.Access.SetAccess(contact.Key, level);
+        else
+            _viewModel.Store.SetAccess(person.DeskId, level);
+        person.Access = level;
+        ReloadPeople();
+    }
+
+    private void DisconnectPerson(PersonRecord person) => App.Access.Disconnect(person.Key);
+
+    private void BlockPerson(PersonRecord person)
+    {
+        if (person.Key.Length > 0)
+            App.Access.Block(person.Key);
+        else
+            _viewModel.Store.SetAccess(person.DeskId, AccessLevel.Blocked);
+        person.Access = AccessLevel.Blocked;
+        ReloadPeople();
+    }
+
+    private void RemovePerson(PersonRecord person)
+    {
+        App.Sessions.Get(person.DeskId).DeleteHistory(person.DeskId);
+        if (person.Key.Length > 0)
+            App.Access.Remove(person.Key);
+        else
+            _viewModel.Store.Remove(person.DeskId);
+        _viewModel.People.Remove(person);
+        ReloadPeople();
+        if (PeopleList.SelectedItem == null)
+            ConversationPane.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>Reads the list again from the contact store (after rename, access, remove).</summary>
+    private void ReloadPeople()
+    {
+        HashSet<string> ids = new(App.Contacts.All().Select(c => c.Id), StringComparer.OrdinalIgnoreCase);
+        foreach (PersonRecord gone in _viewModel.People.Where(p => Digits(p.DeskId).Length == 10 && !ids.Contains(p.DeskId) && p.Presence == Presence.Offline && p.LastSeenUtc == default).ToList())
+            _viewModel.People.Remove(gone);
+        foreach (Contact contact in App.Contacts.All())
+            _viewModel.Upsert(ToRecord(contact));
+        RefreshLivePresence();
+        RefreshList();
+    }
+
+    private string? AskText(string title, string label, string initial)
+    {
+        System.Windows.Controls.TextBox box = new() { Text = initial, Margin = new Thickness(0, 8, 0, 0), Padding = new Thickness(6) };
+        Window dialog = new()
+        {
+            Title = title,
+            Width = 380,
+            SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false
+        };
+        System.Windows.Controls.StackPanel panel = new() { Margin = new Thickness(16) };
+        panel.Children.Add(new System.Windows.Controls.TextBlock { Text = label });
+        panel.Children.Add(box);
+        System.Windows.Controls.StackPanel row = new() { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        System.Windows.Controls.Button ok = new() { Content = "Save", IsDefault = true, MinWidth = 80, Margin = new Thickness(8, 0, 0, 0) };
+        System.Windows.Controls.Button cancel = new() { Content = "Cancel", IsCancel = true, MinWidth = 80 };
+        ok.Click += (_, _) => dialog.DialogResult = true;
+        row.Children.Add(cancel);
+        row.Children.Add(ok);
+        panel.Children.Add(row);
+        dialog.Content = panel;
+        box.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+        return dialog.ShowDialog() == true ? box.Text.Trim() : null;
     }
 
     private void AddFavoriteMenuClick(object sender, RoutedEventArgs e)
@@ -668,7 +676,7 @@ public partial class PeopleWindow : Window
         if (_activePerson?.DeskId.Equals(person.DeskId, StringComparison.OrdinalIgnoreCase) == true)
             _activePerson = null;
         ConversationList.ItemsSource = _conversation.Transcript;
-        _peopleView?.Refresh();
+        RefreshList();
         if (PeopleList.SelectedItem == null)
             ConversationPane.Visibility = Visibility.Collapsed;
     }
@@ -679,10 +687,10 @@ public partial class PeopleWindow : Window
             return;
         person.IsFavorite = value;
         _viewModel.Store.SetFavorite(person.DeskId, value);
-        _peopleView?.Refresh();
+        RefreshList();
     }
 
-    private async void PeopleSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    private void PeopleSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (_suppressSelect)
         {
@@ -694,17 +702,13 @@ public partial class PeopleWindow : Window
             ConversationPane.Visibility = Visibility.Collapsed;
             return;
         }
+        // Selecting only selects. Calling is Connect or Reconnect.
+        HideEnding();
+        _activePerson = person;
         UsePeer(person.DeskId);
         ConversationTitle.Text = person.DisplayName;
-
-        try
-        {
-            await ConnectPersonAsync(person);
-        }
-        catch (Exception ex)
-        {
-            ConversationStatus.Text = ex.Message;
-        }
+        ConversationPane.Visibility = Visibility.Visible;
+        ConversationStatus.Text = App.Sessions.IsLive(person.DeskId) ? "Connected" : _conversation.Status;
     }
 
     private void ConversationChanged()
@@ -715,6 +719,8 @@ public partial class PeopleWindow : Window
         ConversationList.ScrollIntoView(ConversationList.Items.Count > 0 ? ConversationList.Items[^1] : null);
         RefreshLivePresence();
     }
+
+    private void ContactsChanged() => Dispatcher.BeginInvoke(ReloadPeople);
 
     private void SessionsChanged()
     {
@@ -730,6 +736,7 @@ public partial class PeopleWindow : Window
             else if (person.Presence == Presence.InSession)
                 person.Presence = Presence.Online;
         }
+        RefreshList();
     }
 
     private async void SendClick(object sender, RoutedEventArgs e)
@@ -793,7 +800,7 @@ public partial class PeopleWindow : Window
         }
         catch (Exception ex)
         {
-            ConversationStatus.Text = ex.Message;
+            ShowFailure(_activePerson, ex);
         }
     }
 
@@ -825,18 +832,6 @@ public partial class PeopleWindow : Window
         }
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "--port 12607") { UseShellExecute = true });
         ConversationStatus.Text = "Second window opening. In this window, type 127.0.0.1:12607 and press Connect.";
-    }
-
-    private void ServerConnectionChanged(bool connected)
-    {
-        Dispatcher.BeginInvoke(() => ApplyServerStatus(connected));
-    }
-
-    private void ApplyServerStatus(bool connected)
-    {
-        ServerStatusText.Text = connected
-            ? (_meetingClient.IsServerConnected ? "Connected — ready for calls" : "API reachable, joining the meeting...")
-            : "Offline";
     }
 
     private bool IsThisPc(PersonRecord person)
@@ -904,8 +899,7 @@ public partial class PeopleWindow : Window
             return;
         person.IsFavorite = !person.IsFavorite;
         _viewModel.Store.SetFavorite(person.DeskId, person.IsFavorite);
-        _conversation.Inbox.SetName(person.DeskId, person.DisplayName);
-        _peopleView?.Refresh();
+        RefreshList();
         e.Handled = true;
     }
 
@@ -926,11 +920,19 @@ public partial class PeopleWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             PersonRecord person = e.Person;
-            person.IsFavorite = _viewModel.Store.Favorites.Contains(person.DeskId);
-            person.IsTrusted = _viewModel.Store.Trusted.Contains(person.DeskId);
-            _conversation.Inbox.SetName(person.DeskId, person.DisplayName);
+            Contact? known = App.Contacts.FindById(person.DeskId);
+            if (known != null)
+            {
+                person.IsFavorite = known.Favorite;
+                person.Access = known.Access;
+                person.Key = known.Key;
+                person.HasAlias = !string.IsNullOrWhiteSpace(known.Name);
+                person.OwnName = known.OwnName;
+                if (person.HasAlias)
+                    person.DisplayName = known.Name;
+            }
             _viewModel.Upsert(person);
-            _peopleView?.Refresh();
+            RefreshList();
         });
     }
 
@@ -938,13 +940,12 @@ public partial class PeopleWindow : Window
     {
         if (value is not PersonRecord person)
             return false;
-        string search = SearchBox?.Text?.Trim() ?? string.Empty;
-        return search.Length == 0 || person.DeskId.Contains(search, StringComparison.OrdinalIgnoreCase) || person.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase);
+        return DeviceFilter.Matches(person, SearchBox?.Text ?? string.Empty);
     }
 
     private void SearchChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
     {
-        _peopleView?.Refresh();
+        RefreshList();
     }
 
     private async void NewChatClick(object sender, RoutedEventArgs e)
@@ -957,21 +958,15 @@ public partial class PeopleWindow : Window
         string digits = Digits(input);
         if (!lan && digits.Length != 10)
         {
-            ConversationStatus.Text = "Enter a 10-digit desk ID, or an address such as 192.168.1.25 or 127.0.0.1:12607.";
+            ConversationStatus.Text = "Enter a 10-digit ID, or an address such as 192.168.1.25 or 127.0.0.1:12607.";
             return;
         }
         string deskId = lan ? input : digits;
-        _viewModel.Store.AddRecent(deskId);
-        PersonRecord person = new()
-        {
-            DeskId = deskId,
-            DisplayName = lan ? input : AppState.FormatDeskId(deskId),
-            LastAddress = lan ? input : string.Empty,
-            IsFavorite = _viewModel.Store.Favorites.Contains(deskId),
-            IsTrusted = _viewModel.Store.Trusted.Contains(deskId)
-        };
+        PersonRecord person = ToRecord(App.Contacts.Ensure(deskId));
+        if (lan)
+            person.LastAddress = input;
         _viewModel.Upsert(person);
-        _peopleView?.Refresh();
+        RefreshList();
         UsePeer(person.DeskId);
         NewChatBox.Clear();
         try
@@ -980,7 +975,7 @@ public partial class PeopleWindow : Window
         }
         catch (Exception ex)
         {
-            ConversationStatus.Text = ex.Message;
+            ShowFailure(person, ex);
         }
     }
 
@@ -1020,8 +1015,6 @@ public partial class PeopleWindow : Window
     {
         try
         {
-            bool healthy = _meetingClient.IsServerConnected || await _meetingClient.IsHealthyAsync(_stop.Token);
-            await Dispatcher.InvokeAsync(() => ApplyServerStatus(healthy));
             foreach (PersonRecord person in _viewModel.People.ToList())
             {
                 string id = Digits(person.DeskId);
@@ -1030,8 +1023,9 @@ public partial class PeopleWindow : Window
                 bool online = await _meetingClient.IsOnlineAsync(id, _stop.Token);
                 await Dispatcher.InvokeAsync(() =>
                 {
-                    person.Presence = online ? Presence.Online : Presence.Offline;
-                    _peopleView?.Refresh();
+                    if (person.Presence != Presence.InSession)
+                        person.Presence = online ? Presence.Online : Presence.Offline;
+                    RefreshList();
                 });
             }
         }

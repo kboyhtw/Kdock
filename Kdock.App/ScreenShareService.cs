@@ -102,7 +102,11 @@ public sealed class ScreenShareService : IAsyncDisposable
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         await StopQuietAsync().ConfigureAwait(false);
-        _sharing = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        CancellationTokenSource sharing = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _sharing = sharing;
+        // The worker keeps this start's token. Reading _sharing when the thread runs could pick up
+        // the next start's token, and then two capture loops would feed one viewer forever.
+        CancellationToken token = sharing.Token;
         _hashes = null;
         _encodedW = 0;
         _encodedH = 0;
@@ -123,7 +127,7 @@ public sealed class ScreenShareService : IAsyncDisposable
         {
             try
             {
-                CaptureLoop(_sharing.Token);
+                CaptureLoop(sharing, token);
             }
             catch (OperationCanceledException)
             {
@@ -131,15 +135,14 @@ public sealed class ScreenShareService : IAsyncDisposable
         })
         {
             IsBackground = true,
-            Name = "Kdock-Share"
+            Name = Brand.Name + "-Share"
         };
         Interlocked.Increment(ref _live);
         worker.Start();
     }
 
-    private void CaptureLoop(CancellationToken cancellationToken)
+    private void CaptureLoop(CancellationTokenSource mine, CancellationToken cancellationToken)
     {
-        CancellationTokenSource? mine = _sharing;
         Task sender = Task.Run(() => SendLoopAsync(cancellationToken), cancellationToken);
         try
         {
@@ -199,6 +202,7 @@ public sealed class ScreenShareService : IAsyncDisposable
                     return;
                 screenW = desktop.Width;
                 screenH = desktop.Height;
+                PointerSpace.Publish(desktop.OriginX, desktop.OriginY, screenW, screenH);
             }
             else
             {
@@ -207,6 +211,7 @@ public sealed class ScreenShareService : IAsyncDisposable
                 shot = GrabScreen(bounds, physical.Width, physical.Height);
                 screenW = physical.Width;
                 screenH = physical.Height;
+                PointerSpace.Publish(bounds.X, bounds.Y, screenW, screenH);
             }
         }
         if (shot == null)

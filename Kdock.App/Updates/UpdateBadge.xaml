@@ -1,0 +1,11 @@
+<UserControl x:Class="Kdock.App.Updates.UpdateBadge"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Visibility="Collapsed">
+    <Button x:Name="BadgeButton" Style="{StaticResource GhostButton}" Click="BadgeClick" Padding="8,3" HorizontalAlignment="Left" Margin="0,0,0,6">
+        <StackPanel Orientation="Horizontal">
+            <TextBlock Text="&#xE896;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <TextBlock x:Name="BadgeText" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+        </StackPanel>
+    </Button>
+</UserControl>

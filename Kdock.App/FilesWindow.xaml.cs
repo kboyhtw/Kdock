@@ -23,6 +23,7 @@ public partial class FilesWindow : Window
         _conversation = conversation;
         InitializeComponent();
         WindowSkin.Apply(this);
+        TaskbarIdentity.Separate(this, "Decimal.Lookit.Files." + Guid.NewGuid().ToString("N"));
         DetailList.ItemsSource = _conversation.RemoteFiles;
         IconList.ItemsSource = _conversation.RemoteFiles;
         _conversation.Changed += ConversationChanged;
@@ -176,6 +177,24 @@ public partial class FilesWindow : Window
     {
         if (AddressBox.IsKeyboardFocusWithin)
             return;
+        if (e.Key == Key.F5)
+        {
+            RefreshClick(sender, e);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Back || (Keyboard.Modifiers == ModifierKeys.Alt && e.SystemKey == Key.Up))
+        {
+            UpClick(sender, e);
+            e.Handled = true;
+            return;
+        }
+        if (Keyboard.Modifiers == ModifierKeys.Alt && e.SystemKey == Key.Left)
+        {
+            BackClick(sender, e);
+            e.Handled = true;
+            return;
+        }
         if (Keyboard.Modifiers != ModifierKeys.Control)
             return;
         if (e.Key == Key.C)
@@ -226,9 +245,11 @@ public partial class FilesWindow : Window
         string current = _conversation.RemoteFolder;
         if (string.IsNullOrWhiteSpace(current))
             return;
-        DirectoryInfo? parent = Directory.GetParent(current.TrimEnd('\\'));
-        _ = BrowseAsync(parent?.FullName ?? string.Empty, remember: true);
+        // the path belongs to the other device: a phone path is not a path on this PC
+        _ = BrowseAsync(RemoteFileEntry.ParentOf(current, _conversation.RemoteRoots), remember: true);
     }
+
+    private void RefreshClick(object sender, RoutedEventArgs e) => _ = BrowseAsync(_conversation.RemoteFolder, remember: false);
 
     private void GoClick(object sender, RoutedEventArgs e) => _ = BrowseAsync(AddressBox.Text.Trim(), remember: true);
 

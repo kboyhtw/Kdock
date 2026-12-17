@@ -1,22 +1,23 @@
 using System;
-using System.Linq;
 using System.Net.Sockets;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Kdock.Wire;
 
 namespace Kdock.App;
 
+/// <summary>A link between two PCs on the local network. Everything after the first hello is sealed.</summary>
 public sealed class SessionTransport : IWireSession
 {
     private readonly TcpClient _client;
     private readonly NetworkStream _stream;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(60);
     private readonly CancellationTokenSource _stop = new();
-    private readonly TaskCompletionSource<bool> _hello = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private SecureChannel? _channel;
     private Task? _receiveTask;
     private int _closed;
+    private int _started;
 
     private SessionTransport(TcpClient client)
     {
@@ -27,61 +28,112 @@ public sealed class SessionTransport : IWireSession
     }
 
     public string RemoteAddress { get; }
-    public string PeerDeskId { get; private set; } = string.Empty;
-    public bool IsConnected => _client.Connected && _stream.CanWrite && Volatile.Read(ref _closed) == 0;
-    public bool ProtocolMatched { get; private set; }
+    public PeerInfo? Peer { get; private set; }
+    public int CheckNumber { get; private set; }
+    public string CheckText { get; private set; } = string.Empty;
+    public string PeerDeskId => Peer?.Id ?? string.Empty;
+    public bool IsConnected => _channel != null && _client.Connected && _stream.CanWrite && Volatile.Read(ref _closed) == 0;
+    public bool ProtocolMatched => _channel != null;
 
     public event Action<WirePacket>? PacketReceived;
     public event Action<string>? StatusChanged;
     public event Action? ProtocolMismatch;
 
-    public static async Task<SessionTransport> ConnectAsync(string host, int port, CancellationToken cancellationToken = default)
+    public static async Task<SessionTransport> ConnectAsync(string host, int port, LocalDevice local, CancellationToken cancellationToken = default)
     {
         TcpClient client = new();
-        await client.ConnectAsync(host, port, cancellationToken).ConfigureAwait(false);
-        SessionTransport session = new(client);
-        session._receiveTask = Task.Run(() => session.ReceiveLoopAsync(session._stop.Token), cancellationToken);
-        await session.SendAsync(WirePacket.Text($"{Protocol.Hello}:{Protocol.Current}:{Protocol.Product}:{App.State.DeskId}")).ConfigureAwait(false);
         try
         {
-            await session._hello.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+            await client.ConnectAsync(host, port, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
-            await session.DisposeAsync().ConfigureAwait(false);
-            throw new InvalidOperationException("The remote peer did not complete the Kdock protocol handshake.");
+            client.Dispose();
+            throw;
         }
+        SessionTransport session = new(client);
+        await session.HandshakeAsync(HandshakeRole.Initiator, local, cancellationToken).ConfigureAwait(false);
         return session;
     }
 
-    internal static async Task<SessionTransport> AcceptAsync(TcpClient client, CancellationToken cancellationToken = default)
+    internal static async Task<SessionTransport> AcceptAsync(TcpClient client, LocalDevice local, CancellationToken cancellationToken = default)
     {
         SessionTransport session = new(client);
-        session._receiveTask = Task.Run(() => session.ReceiveLoopAsync(session._stop.Token), cancellationToken);
-        await session.SendAsync(WirePacket.Text($"{Protocol.Hello}:{Protocol.Current}:{Protocol.Product}:{App.State.DeskId}"), cancellationToken).ConfigureAwait(false);
+        await session.HandshakeAsync(HandshakeRole.Responder, local, cancellationToken).ConfigureAwait(false);
+        return session;
+    }
+
+    private async Task HandshakeAsync(HandshakeRole role, LocalDevice local, CancellationToken cancellationToken)
+    {
         try
         {
-            await session._hello.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+            HandshakeResult result = await SecureHandshakeRunner.RunAsync(
+                role, local.Identity, local.DeskId, local.Kind, local.Name,
+                async (packet, token) =>
+                {
+                    byte[] frame = WireFrameCodec.Encode(packet);
+                    await _stream.WriteAsync(frame.AsMemory(), token).ConfigureAwait(false);
+                    await _stream.FlushAsync(token).ConfigureAwait(false);
+                },
+                (max, token) => WireFrameCodec.ReadAsync(_stream, max, token),
+                Protocol.LanHandshakeTimeout,
+                cancellationToken).ConfigureAwait(false);
+            Peer = result.Peer;
+            CheckNumber = result.CheckNumber;
+            CheckText = result.CheckText;
+            _channel = result.Channel;
+        }
+        catch (HandshakeException ex)
+        {
+            Abort();
+            if (ex.Reason == HandshakeFailure.VersionMismatch)
+            {
+                ProtocolMismatch?.Invoke();
+                throw new InvalidOperationException("Update " + Brand.Name + " on both PCs.");
+            }
+            throw new InvalidOperationException(ex.Reason == HandshakeFailure.Timeout
+                ? "The other device did not answer in time."
+                : "Could not make a safe link with the other device.");
         }
         catch
         {
-            await session.DisposeAsync().ConfigureAwait(false);
-            throw new InvalidOperationException("The remote peer did not complete the Kdock protocol handshake.");
+            Abort();
+            throw;
         }
-        return session;
+    }
+
+    /// <summary>Starts delivering packets. Call it after the packet handler is attached, so no packet is lost.</summary>
+    public void Start()
+    {
+        if (_channel == null || Interlocked.Exchange(ref _started, 1) != 0)
+            return;
+        _receiveTask = Task.Run(() => ReceiveLoopAsync(_stop.Token));
     }
 
     public async Task SendAsync(WirePacket packet, CancellationToken cancellationToken = default)
     {
-        if (!IsConnected)
+        SecureChannel? channel = _channel;
+        if (channel == null || !IsConnected)
             throw new InvalidOperationException("The session is not connected.");
 
-        byte[] frame = WireFrameCodec.Encode(packet);
         await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await _stream.WriteAsync(frame.AsMemory(), cancellationToken).ConfigureAwait(false);
-            await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            // The caller may cancel while it waits for its turn. Once the frame is sealed it must be written whole,
+            // or the other side loses a frame or the counter jumps: from here only the link itself can stop the write.
+            byte[] frame = channel.Seal(packet);
+            if (!IsBulk(packet.Instruction))
+                Diag.Log("tx " + Short(packet.Instruction));
+            using CancellationTokenSource write = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+            write.CancelAfter(SendTimeout);
+            await _stream.WriteAsync(frame.AsMemory(), write.Token).ConfigureAwait(false);
+            await _stream.FlushAsync(write.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is SecureChannelException or OperationCanceledException or System.IO.IOException or ObjectDisposedException or System.Net.Sockets.SocketException)
+        {
+            Diag.Log($"link: send of {packet.Instruction} failed: {ex.GetType().Name} {ex.Message}");
+            Close();
+            throw new InvalidOperationException("The session is not connected.");
         }
         finally
         {
@@ -91,22 +143,20 @@ public sealed class SessionTransport : IWireSession
 
     private async Task ReceiveLoopAsync(CancellationToken cancellationToken)
     {
+        SecureChannel channel = _channel!;
         try
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                WirePacket? packet = await WireFrameCodec.ReadAsync(_stream, cancellationToken).ConfigureAwait(false);
-                if (packet == null)
-                    break;
-
-                if (packet.Instruction.StartsWith($"{Protocol.Hello}:", StringComparison.OrdinalIgnoreCase))
+                byte[]? payload = await WireFrameCodec.ReadRawAsync(_stream, Protocol.SealedPayloadMaxBytes, cancellationToken).ConfigureAwait(false);
+                if (payload == null)
                 {
-                    HandleHello(packet.Instruction);
-                    continue;
+                    Diag.Log("link: the other side closed the connection");
+                    break;
                 }
-
-                if (!ProtocolMatched)
-                    continue;
+                WirePacket packet = channel.Open(payload);
+                if (!IsBulk(packet.Instruction))
+                    Diag.Log("rx " + Short(packet.Instruction));
                 PacketReceived?.Invoke(packet);
             }
         }
@@ -115,7 +165,8 @@ public sealed class SessionTransport : IWireSession
         }
         catch (Exception ex)
         {
-            StatusChanged?.Invoke(ex.Message);
+            // A bad frame, a failed seal or a broken socket all end the link.
+            Diag.Log("link: receive ended by " + ex);
         }
         finally
         {
@@ -123,36 +174,32 @@ public sealed class SessionTransport : IWireSession
         }
     }
 
-    private void HandleHello(string instruction)
-    {
-        string[] parts = instruction.Split(':', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 3 || !int.TryParse(parts[1], out int protocol) || protocol != Protocol.Current)
-        {
-            _hello.TrySetException(new InvalidOperationException("Update Kdock on both PCs."));
-            ProtocolMismatch?.Invoke();
-            Close("Update Kdock on both PCs.");
-            return;
-        }
+    public void Close() => Close("Disconnected.");
 
-        if (parts.Length >= 4)
-        {
-            string desk = new string(parts[3].Where(char.IsDigit).ToArray());
-            if (desk.Length == 10)
-                PeerDeskId = desk;
-        }
-        ProtocolMatched = true;
-        _hello.TrySetResult(true);
-        StatusChanged?.Invoke("Connected.");
+    /// <summary>File pieces and screen pictures: too many to log one by one (each line is a disk write).</summary>
+    private static bool IsBulk(string? instruction) => instruction != null &&
+        (instruction.StartsWith("Put:", StringComparison.Ordinal) || instruction.StartsWith("File:", StringComparison.Ordinal)
+         || instruction.StartsWith("ClipFile:", StringComparison.Ordinal) || instruction.StartsWith("remote:", StringComparison.Ordinal)
+         || instruction.StartsWith("files:chunk", StringComparison.Ordinal));
+
+    private static string Short(string? instruction) => instruction == null ? "" : instruction.Length > 80 ? instruction[..80] : instruction;
+
+    private void Abort()
+    {
+        if (Interlocked.Exchange(ref _closed, 1) != 0)
+            return;
+        try { _client.Close(); } catch { }
     }
 
     private void Close(string status)
     {
         if (Interlocked.Exchange(ref _closed, 1) != 0)
             return;
-        _stop.Cancel();
+        Diag.Log("link: closed here (" + status + ") from" + Environment.NewLine + Environment.StackTrace);
+        try { _stop.Cancel(); } catch (ObjectDisposedException) { }
         try { _stream.Close(); } catch { }
         try { _client.Close(); } catch { }
-            StatusChanged?.Invoke(status);
+        StatusChanged?.Invoke(status);
     }
 
     public async ValueTask DisposeAsync()
@@ -163,6 +210,7 @@ public sealed class SessionTransport : IWireSession
             try { await _receiveTask.ConfigureAwait(false); }
             catch (OperationCanceledException) { }
         }
+        _channel?.Dispose();
         _sendLock.Dispose();
         _stop.Dispose();
         _stream.Dispose();

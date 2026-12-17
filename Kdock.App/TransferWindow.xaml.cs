@@ -44,7 +44,7 @@ public partial class TransferWindow : Window
 
     public static void Report(string id, string name, long done, long total, Action cancel)
     {
-        System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
         {
             _current ??= new TransferWindow();
             TransferItem? item = _current._items.FirstOrDefault(entry => entry.Id == id);
@@ -65,7 +65,7 @@ public partial class TransferWindow : Window
 
     public static void Finish(string id)
     {
-        System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
         {
             if (_current == null)
                 return;

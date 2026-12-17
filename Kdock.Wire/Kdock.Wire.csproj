@@ -6,4 +6,7 @@
     <RootNamespace>Kdock.Wire</RootNamespace>
     <AssemblyName>Kdock.Wire</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Lookit.Security.Tests" />
+  </ItemGroup>
 </Project>

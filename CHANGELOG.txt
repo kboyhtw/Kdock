@@ -1,0 +1,37 @@
+Lookit 1.0.4
+
+- Every connection is encrypted end to end, and each device proves who it is. A device whose key changes is flagged before it can connect.
+- Give each device a name of your own and mark favourites. Choose what each device may do: view, control, files.
+- Run Lookit as administrator (Settings), so a person you allow to control this PC can use admin windows such as Task Manager. With start at sign-in on, Windows asks only once.
+- Settings, Remote screen: choose whether the graphics card shows the remote screen. It is off by default, because some laptop drivers showed old frames.
+- The remote screen no longer jumps back to older frames on some laptops.
+- Picture quality can be changed by someone who may only view.
+- The "connected" note has just a Disconnect button and closes itself after 5 seconds.
+- Phone: full storage access, so files can be copied to and from any folder you allow. Up and Refresh work, and large transfers no longer stall at the end.
+
+Lookit 1.0.3
+
+- The first-time 6-digit code is light text, so it shows on the dark boxes.
+- Files and Remote screen each have their own taskbar button, so you can switch to them on their own.
+
+Lookit 1.0.2
+
+- New Lookit icon.
+- The remote screen window can be moved, minimized, and maximized. Full screen stays in front of the Windows taskbar.
+- Files, Chat, quality, and Stop sit in the window frame. In full screen they float, stay hidden until the pointer is in a thin strip along the top of that bar, and the bar can be dragged sideways.
+- A file copy continues from the last byte after the connection drops. A screen you were already watching comes back without asking again.
+- Full control lets one device open files and the screen without being asked each time, until you turn it off.
+- In Files: new folder, copy, cut, paste, and delete. The path updates when you go Back or Up.
+- Lookit can start when you sign in to Windows.
+
+Lookit 1.0.1
+
+- Connects to the Lookit meeting server by default, so PCs can meet over the internet without any setting.
+- Checks for updates and installs them when you choose Install now.
+
+Lookit 1.0.0
+
+- Connect to desks over the internet as well as on the same network.
+- Remote desktop with host-approved screen share.
+- Chat, file transfer, and clipboard between desks.
+- Edge dock with clock, machine name, and 10-digit desk ID.

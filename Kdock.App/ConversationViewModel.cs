@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
+using Kdock.App.Access;
 using Kdock.Wire;
 
 namespace Kdock.App;
@@ -118,12 +119,16 @@ public sealed class ConversationViewModel : IAsyncDisposable
     private readonly HashSet<string> _stopped = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _browseTransfers = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _clipTransfers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, CancellationTokenSource> _serveStreams = new(StringComparer.Ordinal);
     private readonly object _clipGate = new();
     private readonly List<string> _explorerPaths = new();
     private readonly List<ClipOffer> _explorerOffers = new();
     private readonly List<ClipOffer> _remoteOffers = new();
     private readonly List<string> _hostClipFiles = new();
     private string? _downloadDirectory;
+    private readonly Dictionary<string, PutJob> _puts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _putSending = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, FetchJob> _fetches = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<PasteJob> _pastes = new();
     private readonly Channel<(WirePacket Packet, IWireSession Source)> _packetQueue =
         Channel.CreateUnbounded<(WirePacket, IWireSession)>(new UnboundedChannelOptions { SingleReader = true });
@@ -148,7 +153,9 @@ public sealed class ConversationViewModel : IAsyncDisposable
 
     public ConversationViewModel(string dataDirectory, InboxStore inbox, string? boundKey)
     {
-        _uiContext = SynchronizationContext.Current ?? new SynchronizationContext();
+        // The hub may build a conversation from a network thread; then use the window thread, not the thread pool.
+        _uiContext = SynchronizationContext.Current
+            ?? (System.Windows.Application.Current != null ? new System.Windows.Threading.DispatcherSynchronizationContext(System.Windows.Application.Current.Dispatcher) : new SynchronizationContext());
         _incomingDirectory = Path.Combine(dataDirectory, "Incoming");
         _transcriptDirectory = Path.Combine(dataDirectory, "Chats");
         _inbox = inbox;
@@ -174,6 +181,8 @@ public sealed class ConversationViewModel : IAsyncDisposable
 
     public ObservableCollection<ConversationMessage> Transcript { get; private set; }
     public string RemoteFolder { get; private set; } = string.Empty;
+    /// <summary>The top folders the other device listed last; Up stops there.</summary>
+    public IReadOnlyList<string> RemoteRoots { get; private set; } = Array.Empty<string>();
     public string TransferStatus { get; private set; } = string.Empty;
     public int RemoteWidth { get; private set; }
     public int RemoteHeight { get; private set; }
@@ -192,6 +201,13 @@ public sealed class ConversationViewModel : IAsyncDisposable
     public bool IsLive => LiveSession is { IsConnected: true };
     public Func<CancellationToken, Task>? RestoreSession { get; set; }
     public InboxStore Inbox => _inbox;
+    /// <summary>The access rules (contacts, grants, questions). Set by the hub before any link is attached.</summary>
+    public AccessCenter? Center { get; set; }
+    /// <summary>True while the other side lets us send keys and mouse (we are the viewer and control was allowed).</summary>
+    public bool CanControlRemote { get; private set; }
+    /// <summary>True while we let the other side control this PC.</summary>
+    public bool PeerMayControl => (_peer as GatedSession)?.Access.Has(Rights.Control) == true || (_session as GatedSession)?.Access.Has(Rights.Control) == true;
+    public event Action? ControlChanged;
     public event Action? Changed;
     public event Action<string>? ChatTouched;
     public string? LastIncomingKey { get; private set; }
@@ -228,8 +244,19 @@ public sealed class ConversationViewModel : IAsyncDisposable
 
     public bool TakeSelfPeer() => Interlocked.Exchange(ref _expectSelfPeer, 0) == 1;
 
+    /// <summary>Stops the automatic redial (the user cut this device on purpose).</summary>
+    public void StopRedial() => Volatile.Write(ref _wantLive, 0);
+
+    /// <summary>True while the conversation will redial a dropped link by itself.</summary>
+    public bool WantsLive => Volatile.Read(ref _wantLive) != 0;
+
     public void AttachPeer(IWireSession session)
     {
+        if (session is not GatedSession)
+        {
+            _ = session.DisposeAsync();
+            return;
+        }
         _peer = session;
         _peerShare = new ScreenShareService(session);
         session.PacketReceived += packet => DispatchPacket(packet, session);
@@ -245,12 +272,32 @@ public sealed class ConversationViewModel : IAsyncDisposable
         UpdateState(ConversationState.Connecting, "Connecting...");
         try
         {
-            SessionTransport session = await SessionTransport.ConnectAsync(host, port, cancellationToken).ConfigureAwait(false);
+            AccessCenter center = Center ?? throw new InvalidOperationException("Not ready.");
+            SessionTransport raw = await SessionTransport.ConnectAsync(host, port, center.Local, cancellationToken).ConfigureAwait(false);
+            string? expectedKey = center.Contacts.All().FirstOrDefault(c => c.Key.Length > 0 && c.LastAddress.Length > 0 && c.LastAddress.Equals(address, StringComparison.OrdinalIgnoreCase))?.Key;
+            GatedSession session = await center.DialAsync(raw, address, cancellationToken, expectedKey: expectedKey).ConfigureAwait(false);
             Attach(session, address);
         }
-        catch (InvalidOperationException ex) when (ex.Message.Contains("Update Kdock", StringComparison.OrdinalIgnoreCase))
+        catch (ChangedKeyException ex)
         {
-            UpdateState(ConversationState.ProtocolMismatch, "Update Kdock on both PCs.");
+            Volatile.Write(ref _wantLive, 0);
+            UpdateState(ConversationState.Error, ex.Message);
+            throw;
+        }
+        catch (AccessDeniedException ex)
+        {
+            Volatile.Write(ref _wantLive, 0);
+            UpdateState(ConversationState.Error, ex.Message);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            UpdateState(ConversationState.Disconnected, "Cancelled");
+            throw;
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("Update " + Brand.Name, StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("Update Kdock", StringComparison.OrdinalIgnoreCase))
+        {
+            UpdateState(ConversationState.ProtocolMismatch, "Update " + Brand.Name + " on both PCs.");
             throw;
         }
         catch (Exception ex)
@@ -262,6 +309,11 @@ public sealed class ConversationViewModel : IAsyncDisposable
 
     public async Task AcceptSessionAsync(IWireSession session, string address)
     {
+        if (session is not GatedSession)
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+            return;
+        }
         if (ReferenceEquals(_session, session) || ReferenceEquals(_peer, session))
             return;
         if (IsLive)
@@ -294,6 +346,7 @@ public sealed class ConversationViewModel : IAsyncDisposable
             "files" => "Asked to browse their files.",
             "watch" => "Asked to watch their screen.",
             "share" => "Asked to share your screen.",
+            "control" => "Asked to control their screen.",
             _ => "Asked for permission."
         };
         Post(() =>
@@ -307,21 +360,48 @@ public sealed class ConversationViewModel : IAsyncDisposable
     }
 
     public async Task AnswerPermissionAsync(PermissionRequest request, bool allow, CancellationToken cancellationToken = default)
+        => await AnswerPermissionAsync(request, allow, false, cancellationToken).ConfigureAwait(false);
+
+    public async Task AnswerPermissionAsync(PermissionRequest request, bool allow, bool control, CancellationToken cancellationToken = default)
     {
-        if (!request.IsPending)
+        // Only the link that asked can be answered: never another link of this conversation.
+        IWireSession? reply = request.ReplySession;
+        if (reply == null || !request.IsPending)
             return;
-        if (!await PrepareSendAsync(cancellationToken).ConfigureAwait(false))
-            return;
-        request.Result = allow ? "Allowed" : "Declined";
-        Post(() =>
+        if (!reply.IsConnected)
         {
-            NotifyChanged();
-            AccessChanged?.Invoke();
-        });
-        IWireSession? reply = request.ReplySession ?? _session;
-        if (reply == null)
+            request.Result = "Expired";
             return;
-        await reply.SendAsync(WirePacket.Text($"{Protocol.PermitAnswer}:{request.Id}:{(allow ? "allow" : "deny")}"), cancellationToken).ConfigureAwait(false);
+        }
+        if (!request.TryClaim())
+            return;
+        try
+        {
+            await AnswerClaimedAsync(request, reply, allow, control, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (!reply.IsConnected)
+        {
+            request.Result = "Expired";
+        }
+        finally
+        {
+            Post(() =>
+            {
+                NotifyChanged();
+                AccessChanged?.Invoke();
+            });
+        }
+    }
+
+    private async Task AnswerClaimedAsync(PermissionRequest request, IWireSession reply, bool allow, bool control, CancellationToken cancellationToken)
+    {
+        string suffix = !allow ? string.Empty
+            : request.Kind == "control" || (request.Kind == "watch" && control) ? ":control"
+            : request.Kind == "watch" ? ":view" : string.Empty;
+        await reply.SendAsync(WirePacket.Text($"{Protocol.PermitAnswer}:{request.Id}:{(allow ? "allow" : "deny")}{suffix}"), cancellationToken).ConfigureAwait(false);
+        request.Result = allow ? "Allowed" : "Declined";
+        if (allow)
+            await SendRightsAsync(reply).ConfigureAwait(false);
         if (allow && request.Kind == "watch")
             await StartShareOnAsync(reply, cancellationToken).ConfigureAwait(false);
         if (allow && request.Kind == "share")
@@ -359,12 +439,16 @@ public sealed class ConversationViewModel : IAsyncDisposable
             if (parts.Length >= 3)
             {
                 string kind = parts[2];
-                if (kind.Equals("files", StringComparison.OrdinalIgnoreCase) && IsHostingFiles)
+                if (IsFullAccess(source))
                 {
-                    _ = source.SendAsync(WirePacket.Text($"{Protocol.PermitAnswer}:{parts[1]}:allow"));
+                    // Full access: answered yes without a question. Always access still asks.
+                    PermissionRequest granted = new() { Id = parts[1], Kind = kind, ReplySession = source };
+                    _ = AnswerPermissionAsync(granted, true, true);
                     return;
                 }
                 PermissionRequest request = new() { Id = parts[1], Kind = kind, ReplySession = source };
+                if (Center != null && source is GatedSession gated)
+                    _ = AskThroughPrompterAsync(request, gated);
                 Post(() =>
                 {
                     Requests.Add(request);
@@ -389,6 +473,7 @@ public sealed class ConversationViewModel : IAsyncDisposable
             {
                 string id = parts[1];
                 string result = parts[2].Equals("allow", StringComparison.OrdinalIgnoreCase) ? "Allowed" : "Declined";
+                bool controlAllowed = result == "Allowed" && parts.Length > 3 && parts[3] == "control";
                 Post(() =>
                 {
                     PermissionRequest? request = null;
@@ -399,6 +484,11 @@ public sealed class ConversationViewModel : IAsyncDisposable
                     }
                     Append(new ConversationMessage { Sender = RemoteAddress, Text = result, Kind = ConversationMessageKind.System });
                     NotifyChanged();
+                    if (request != null && (request.Kind == "control" || request.Kind == "watch") && CanControlRemote != controlAllowed && (controlAllowed || request.Kind == "control"))
+                    {
+                        CanControlRemote = controlAllowed;
+                        ControlChanged?.Invoke();
+                    }
                     if (request != null && result == "Allowed" && request.Kind == "share")
                         _ = StartScreenShareAsync();
                     if (request != null && result == "Allowed" && request.Kind == "files")
@@ -419,6 +509,102 @@ public sealed class ConversationViewModel : IAsyncDisposable
                 });
             }
         }
+    }
+
+    private bool IsFullAccess(IWireSession source)
+    {
+        if (Center == null || source is not GatedSession gated)
+            return false;
+        if (gated.Key.Equals(Center.Local.Identity.Fingerprint, StringComparison.OrdinalIgnoreCase))
+            return true;
+        return Center.Contacts.AccessFor(gated.Key) == AccessLevel.Full;
+    }
+
+    private string ShownName(IWireSession source)
+    {
+        if (Center != null && source is GatedSession gated)
+        {
+            Contact? contact = Center.Contacts.FindByKey(gated.Key);
+            if (contact != null)
+                return contact.Shown;
+        }
+        return string.IsNullOrWhiteSpace(RemoteDeskId) ? RemoteAddress : Contact.Formatted(RemoteDeskId);
+    }
+
+    /// <summary>Shows the question for a permit and answers it. The Requests entry stays for the existing access list.</summary>
+    private async Task AskThroughPrompterAsync(PermissionRequest request, GatedSession source)
+    {
+        try
+        {
+            using CancellationTokenSource gone = new();
+            // The question closes when the link ends or when someone answers it in another window.
+            source.Closed += () => { try { gone.Cancel(); } catch (ObjectDisposedException) { } };
+            request.Resolved += () => { try { gone.Cancel(); } catch (ObjectDisposedException) { } };
+            PermitChoice choice = await Center!.Prompter.AskPermitAsync(ShownName(source), request.Kind, gone.Token).ConfigureAwait(false);
+            if (request.IsPending && source.IsConnected)
+                await AnswerPermissionAsync(request, choice != PermitChoice.Deny, choice == PermitChoice.AllowControl).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception)
+        {
+            if (request.IsPending)
+                request.Result = "Declined";
+        }
+    }
+
+    private async Task SendRightsAsync(IWireSession session)
+    {
+        if (session is not GatedSession gated || !gated.IsConnected)
+            return;
+        Rights now = gated.Access.Rights;
+        List<string> names = new();
+        if ((now & Rights.View) != 0) names.Add("view");
+        if ((now & Rights.Control) != 0) names.Add("control");
+        if ((now & Rights.Files) != 0) names.Add("files");
+        try
+        {
+            await gated.SendAsync(WirePacket.Text("access:rights:" + string.Join(",", names))).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    /// <summary>Host side: switch between View only and Control for the device that is watching.</summary>
+    public async Task SetPeerControlAsync(bool allow)
+    {
+        foreach (IWireSession? session in new[] { _session, _peer })
+        {
+            if (session is not GatedSession gated)
+                continue;
+            if (allow && gated.Access.Has(Rights.View))
+                gated.Access.Grant(Rights.Control);
+            else
+                gated.Access.Revoke(Rights.Control);
+            await SendRightsAsync(gated).ConfigureAwait(false);
+        }
+        Post(() => AccessChanged?.Invoke());
+    }
+
+    /// <summary>Viewer side: "Ask for control".</summary>
+    public Task AskForControlAsync(CancellationToken cancellationToken = default) => RequestPermissionAsync("control", cancellationToken);
+
+    private void ApplyRights(string list)
+    {
+        bool control = list.Split(',').Contains("control");
+        if (CanControlRemote != control)
+        {
+            CanControlRemote = control;
+            Post(() => { ControlChanged?.Invoke(); AccessChanged?.Invoke(); });
+        }
+    }
+
+    private void RevokeRights(Rights rights)
+    {
+        foreach (IWireSession? session in new[] { _session, _peer })
+            (session as GatedSession)?.Access.Revoke(rights);
     }
 
     private static List<RemoteFileEntry> ParseRemoteFiles(string raw)
@@ -491,15 +677,27 @@ public sealed class ConversationViewModel : IAsyncDisposable
     public async Task DisconnectAsync(bool userInitiated = false)
     {
         if (userInitiated)
+        {
             Volatile.Write(ref _wantLive, 0);
+            // The user said stop: the same device gets no free return. Same result as AccessCenter.Disconnect.
+            foreach (IWireSession? link in new[] { _session, _peer })
+                if (link is GatedSession { Key.Length: > 0 } gated)
+                    Center?.Disconnect(gated.Key);
+        }
         if (_screenShare != null)
         {
-            await _screenShare.DisposeAsync().ConfigureAwait(false);
+            if (userInitiated)
+                await _screenShare.DisposeAsync().ConfigureAwait(false);
+            else
+                await _screenShare.StopQuietAsync().ConfigureAwait(false);
             _screenShare = null;
         }
         if (_peerShare != null)
         {
-            await _peerShare.DisposeAsync().ConfigureAwait(false);
+            if (userInitiated)
+                await _peerShare.DisposeAsync().ConfigureAwait(false);
+            else
+                await _peerShare.StopQuietAsync().ConfigureAwait(false);
             _peerShare = null;
         }
         if (_peer != null)
@@ -513,6 +711,12 @@ public sealed class ConversationViewModel : IAsyncDisposable
             IWireSession session = _session;
             _session = null;
             await session.DisposeAsync().ConfigureAwait(false);
+        }
+        if (userInitiated)
+        {
+            // Nothing is restored after the user said stop: the next link starts with no sharing.
+            SetHostingFiles(false);
+            SetHostingScreen(false);
         }
         UpdateState(ConversationState.Disconnected, "Disconnected");
     }
@@ -533,6 +737,7 @@ public sealed class ConversationViewModel : IAsyncDisposable
         RememberPeerDesk(session);
         UpdateState(ConversationState.Connected, "Connected");
         _ = ResumeInboxJobsAsync();
+        _ = ResumeAfterReconnectAsync();
     }
 
     private void RememberPeerDesk(IWireSession session)
@@ -566,6 +771,12 @@ public sealed class ConversationViewModel : IAsyncDisposable
                 return;
             UpdateState(ConversationState.Connecting, "Reconnecting...");
             await RestoreSession(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is AccessDeniedException or ChangedKeyException)
+        {
+            // They said no (denied, muted, busy) or the key changed: never keep knocking.
+            Volatile.Write(ref _wantLive, 0);
+            UpdateState(ConversationState.Error, ex.Message);
         }
         catch (Exception ex)
         {
@@ -610,6 +821,10 @@ public sealed class ConversationViewModel : IAsyncDisposable
         if (session == _peer)
         {
             BeginClipboardSync();
+            // one picture stream per viewer: two at once interleave and the viewer shows old frames
+            if (_screenShare != null)
+                await _screenShare.StopQuietAsync().ConfigureAwait(false);
+            Diag.Log("share: start on the incoming link");
             if (_peerShare != null)
                 await _peerShare.StartAsync(cancellationToken).ConfigureAwait(false);
             SetHostingScreen(true);
@@ -652,6 +867,12 @@ public sealed class ConversationViewModel : IAsyncDisposable
 
     private void OnPacket(WirePacket packet, IWireSession source)
     {
+        if (packet.Instruction.StartsWith("access:rights:", StringComparison.OrdinalIgnoreCase))
+        {
+            ApplyRights(packet.Instruction["access:rights:".Length..]);
+            return;
+        }
+
         if (packet.Instruction.StartsWith("remote:frame:", StringComparison.OrdinalIgnoreCase))
         {
             if (Volatile.Read(ref _viewing) == 0)
@@ -735,6 +956,13 @@ public sealed class ConversationViewModel : IAsyncDisposable
             return;
         }
 
+        if (packet.Instruction.StartsWith("remote:resume", StringComparison.OrdinalIgnoreCase))
+        {
+            if (IsHostingScreen)
+                _ = StartShareOnAsync(source, CancellationToken.None);
+            return;
+        }
+
         if (packet.Instruction.StartsWith("remote:stop", StringComparison.OrdinalIgnoreCase))
         {
             _ = StopFromPeerAsync();
@@ -767,7 +995,7 @@ public sealed class ConversationViewModel : IAsyncDisposable
                 Sender = RemoteAddress,
                 Kind = ConversationMessageKind.Attachment,
                 FileId = id,
-                FileName = parts.ElementAtOrDefault(0) ?? "file",
+                FileName = PathGuard.SafeName(parts.ElementAtOrDefault(0)) ?? "file",
                 FileLength = length
             };
             Append(message);
@@ -804,6 +1032,8 @@ public sealed class ConversationViewModel : IAsyncDisposable
             if (RefuseFilesIfLocked(source))
                 return;
             string path = System.Text.Encoding.UTF8.GetString(packet.Data ?? Array.Empty<byte>());
+            if (!string.IsNullOrWhiteSpace(path))
+                path = PathGuard.AbsolutePath(path) ?? "?";
             _ = Task.Run(async () =>
             {
                 try
@@ -823,10 +1053,27 @@ public sealed class ConversationViewModel : IAsyncDisposable
             if (RefuseFilesIfLocked(source))
                 return;
             string raw = Encoding.UTF8.GetString(packet.Data ?? Array.Empty<byte>());
-            int tab = raw.IndexOf('\t');
-            string path = tab >= 0 ? raw[..tab] : raw;
-            string kind = tab >= 0 && raw[(tab + 1)..].Equals("clip", StringComparison.OrdinalIgnoreCase) ? "ClipFile" : "File";
-            _ = SendDiskFileAsync(source, path, kind);
+            string[] fields = raw.Split('\t');
+            string path = PathGuard.AbsolutePath(fields.ElementAtOrDefault(0)) ?? string.Empty;
+            string mode = fields.ElementAtOrDefault(1) ?? string.Empty;
+            if (path.Length == 0)
+                return;
+            if (mode.Equals("clip", StringComparison.OrdinalIgnoreCase))
+            {
+                string clipId = fields.ElementAtOrDefault(3) ?? string.Empty;
+                _ = SendDiskFileAsync(source, path, "ClipFile", PathGuard.IsSafeId(clipId) ? clipId : string.Empty);
+                return;
+            }
+            long resumeAt = 0;
+            string resumeId = string.Empty;
+            if (mode.Equals("resume", StringComparison.OrdinalIgnoreCase))
+            {
+                long.TryParse(fields.ElementAtOrDefault(2), out resumeAt);
+                resumeId = fields.ElementAtOrDefault(3) ?? string.Empty;
+                if (!PathGuard.IsSafeId(resumeId))
+                    resumeId = string.Empty;
+            }
+            _ = SendDiskFileAsync(source, path, "File", resumeId, resumeAt);
             return;
         }
 
@@ -903,8 +1150,9 @@ public sealed class ConversationViewModel : IAsyncDisposable
             string[] meta = Encoding.UTF8.GetString(packet.Data ?? Array.Empty<byte>()).Split('\t');
             string name = meta.ElementAtOrDefault(0) ?? "file";
             long.TryParse(meta.ElementAtOrDefault(1), out long length);
-            if (string.IsNullOrWhiteSpace(id))
+            if (!PathGuard.IsSafeId(id))
                 return;
+            name = PathGuard.SafeName(name) ?? "file";
             Directory.CreateDirectory(InboxFolder);
             if (!_uploads.TryGetValue(id, out IncomingFile? inboxFile))
             {
@@ -944,13 +1192,16 @@ public sealed class ConversationViewModel : IAsyncDisposable
                 return;
             string id = packet.Instruction.Split(':').ElementAtOrDefault(2) ?? string.Empty;
             string[] meta = Encoding.UTF8.GetString(packet.Data ?? Array.Empty<byte>()).Split('\t');
-            string folder = meta.ElementAtOrDefault(0) ?? string.Empty;
-            string name = meta.ElementAtOrDefault(1) ?? "file";
+            string? folder = PathGuard.AbsolutePath(meta.ElementAtOrDefault(0));
+            string name = PathGuard.SafeName(meta.ElementAtOrDefault(1)) ?? "file";
             long.TryParse(meta.ElementAtOrDefault(2), out long length);
-            if (!string.IsNullOrWhiteSpace(id) && Directory.Exists(folder))
+            if (PathGuard.IsSafeId(id) && folder != null && Directory.Exists(folder))
             {
                 TrackBrowseTransfer(id);
-                _uploads[id] = new IncomingFile(id, name, length, folder, keepName: true);
+                if (!_uploads.ContainsKey(id))
+                    _uploads[id] = new IncomingFile(id, name, length, folder, keepName: true);
+                long have = _uploads.TryGetValue(id, out IncomingFile? incoming) ? incoming.Received : 0;
+                _ = source.SendAsync(WirePacket.Text($"files:resume:{id}", have.ToString()));
             }
             return;
         }
@@ -972,11 +1223,15 @@ public sealed class ConversationViewModel : IAsyncDisposable
         {
             string raw = System.Text.Encoding.UTF8.GetString(packet.Data ?? Array.Empty<byte>());
             List<RemoteFileEntry> entries = ParseRemoteFiles(raw);
+            // the top list: remember its folders, so Up never leaves them
+            bool top = string.IsNullOrWhiteSpace(RemoteFolder);
             if (entries.Count > 500)
                 entries = entries.Take(500).ToList();
             Post(() =>
             {
                 RemoteFiles.Clear();
+                if (top)
+                    RemoteRoots = entries.Where(entry => entry.IsFolder).Select(entry => entry.Path).ToList();
                 foreach (RemoteFileEntry entry in entries)
                     RemoteFiles.Add(entry);
                 NotifyChanged();
@@ -1007,8 +1262,9 @@ public sealed class ConversationViewModel : IAsyncDisposable
                     folders.Append(drive.Name).Append('\t').Append('0').Append('\t').Append('0').Append(entrySep);
                 }
             }
-            else if (Directory.Exists(path))
+            else if (PathGuard.AbsolutePath(path) is string safePath && Directory.Exists(safePath))
             {
+                path = safePath;
                 int folderCount = 0;
                 foreach (string directory in Directory.EnumerateDirectories(path))
                 {
@@ -1054,12 +1310,23 @@ public sealed class ConversationViewModel : IAsyncDisposable
             EndViewing();
         BeginClipboardSync();
         SetHostingScreen(true);
+        if (_peerShare != null)
+            await _peerShare.StopQuietAsync().ConfigureAwait(false);
+        Diag.Log("share: start on the dialled link");
         if (_screenShare != null)
             await _screenShare.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task StopScreenShareAsync(CancellationToken cancellationToken = default)
     {
+        RevokeRights(Rights.View | Rights.Control | Rights.Clipboard);
+        (_session as GatedSession)?.Access.EndViewing();
+        (_peer as GatedSession)?.Access.EndViewing();
+        if (CanControlRemote)
+        {
+            CanControlRemote = false;
+            Post(() => ControlChanged?.Invoke());
+        }
         EndViewing();
         if (_screenShare != null)
             await _screenShare.StopAsync(cancellationToken).ConfigureAwait(false);
@@ -1091,8 +1358,27 @@ public sealed class ConversationViewModel : IAsyncDisposable
         await StopScreenShareAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Access went down: stop sharing the screen and files now and tell the other side.</summary>
+    public async Task DropSharingAsync()
+    {
+        try
+        {
+            await StopScreenShareAsync().ConfigureAwait(false);
+            await RevokeFilesAsync().ConfigureAwait(false);
+            RevokeRights(Rights.Clipboard);
+            foreach (IWireSession? session in new[] { _session, _peer })
+                if (session != null)
+                    await SendRightsAsync(session).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+        }
+        Post(() => AccessChanged?.Invoke());
+    }
+
     public async Task RevokeFilesAsync(CancellationToken cancellationToken = default)
     {
+        RevokeRights(Rights.Files);
         SetHostingFiles(false);
         if (_session is { IsConnected: true })
             await _session.SendAsync(WirePacket.Text("files:closed"), cancellationToken).ConfigureAwait(false);
@@ -1233,6 +1519,7 @@ public sealed class ConversationViewModel : IAsyncDisposable
 
     private async Task StopFromPeerAsync()
     {
+        RevokeRights(Rights.View | Rights.Control | Rights.Clipboard);
         EndViewing();
         await StopCaptureQuietAsync().ConfigureAwait(false);
         Append(new ConversationMessage { Sender = RemoteAddress, Text = "Screen sharing stopped.", Kind = ConversationMessageKind.System });
@@ -1241,6 +1528,8 @@ public sealed class ConversationViewModel : IAsyncDisposable
     public void CancelTransfer(string id)
     {
         _stopped.Add(id);
+        _puts.Remove(id);
+        _fetches.Remove(id);
         lock (_browseTransfers)
             _browseTransfers.Remove(id);
         lock (_clipTransfers)
@@ -1347,15 +1636,21 @@ public sealed class ConversationViewModel : IAsyncDisposable
             if (instruction.StartsWith("files:mkdir", StringComparison.OrdinalIgnoreCase))
             {
                 string[] parts = data.Split('\t');
-                refresh = parts.ElementAtOrDefault(0) ?? string.Empty;
-                Directory.CreateDirectory(Path.Combine(refresh, parts.ElementAtOrDefault(1) ?? "New folder"));
+                refresh = PathGuard.AbsolutePath(parts.ElementAtOrDefault(0)) ?? string.Empty;
+                string? target = refresh.Length == 0 ? null : PathGuard.Inside(refresh, parts.ElementAtOrDefault(1));
+                if (target != null)
+                    Directory.CreateDirectory(target);
             }
             else if (instruction.StartsWith("files:copyfile", StringComparison.OrdinalIgnoreCase) || instruction.StartsWith("files:movefile", StringComparison.OrdinalIgnoreCase))
             {
                 string[] parts = data.Split('\t');
-                string from = parts.ElementAtOrDefault(0) ?? string.Empty;
-                refresh = parts.ElementAtOrDefault(1) ?? string.Empty;
-                string to = Path.Combine(refresh, Path.GetFileName(from.TrimEnd('\\')));
+                string from = PathGuard.AbsolutePath(parts.ElementAtOrDefault(0)) ?? string.Empty;
+                refresh = PathGuard.AbsolutePath(parts.ElementAtOrDefault(1)) ?? string.Empty;
+                string to = from.Length == 0 || refresh.Length == 0
+                    ? string.Empty
+                    : PathGuard.Inside(refresh, Path.GetFileName(from.TrimEnd('\\'))) ?? string.Empty;
+                if (to.Length == 0 || to.StartsWith(from.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+                    from = string.Empty;
                 bool move = instruction.StartsWith("files:movefile", StringComparison.OrdinalIgnoreCase);
                 if (Directory.Exists(from))
                 {
@@ -1370,9 +1665,14 @@ public sealed class ConversationViewModel : IAsyncDisposable
             }
             else if (instruction.StartsWith("files:delete", StringComparison.OrdinalIgnoreCase))
             {
-                refresh = Path.GetDirectoryName(data.TrimEnd('\\')) ?? string.Empty;
-                if (Directory.Exists(data)) Directory.Delete(data, true);
-                else if (File.Exists(data)) File.Delete(data);
+                string? doomed = PathGuard.AbsolutePath(data);
+                refresh = doomed == null ? string.Empty : Path.GetDirectoryName(doomed.TrimEnd('\\')) ?? string.Empty;
+                // Never a whole drive.
+                if (doomed != null && !string.Equals(Path.GetPathRoot(doomed), doomed, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (Directory.Exists(doomed)) Directory.Delete(doomed, true);
+                    else if (File.Exists(doomed)) File.Delete(doomed);
+                }
             }
         }
         catch (IOException)
@@ -1402,11 +1702,14 @@ public sealed class ConversationViewModel : IAsyncDisposable
         IWireSession? session = LiveSession;
         if (session == null)
             return;
+        string id = Guid.NewGuid().ToString("N");
+        _fetches[id] = new FetchJob(id, remotePath, localDirectory);
         SetTransfer("Copying " + Path.GetFileName(remotePath) + " to this PC...");
-        await session.SendAsync(WirePacket.Text($"files:getfile:{Environment.MachineName}", remotePath), cancellationToken).ConfigureAwait(false);
+        await session.SendAsync(WirePacket.Text($"files:getfile:{Environment.MachineName}", remotePath + "\tresume\t0\t" + id), cancellationToken).ConfigureAwait(false);
     }
 
-    public static string InboxFolder =>
+    /// <summary>Where Inbox files land. App sets it inside the data folder when started with --data.</summary>
+    public static string InboxFolder { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Kdock Inbox");
 
     public async Task SendToInboxAsync(string peerId, IEnumerable<string> paths, CancellationToken cancellationToken = default)
@@ -1538,14 +1841,108 @@ public sealed class ConversationViewModel : IAsyncDisposable
         string id = Guid.NewGuid().ToString("N");
         string name = Path.GetFileName(localPath);
         long length = new FileInfo(localPath).Length;
-        IWireSession? session = LiveSession;
-        if (session == null)
+        PutJob job = new(id, localPath, remoteFolder, name, length);
+        _puts[id] = job;
+        await SendPutAsync(job, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ResumeAfterReconnectAsync()
+    {
+        foreach (PutJob job in _puts.Values.ToList())
+            _ = SendPutAsync(job, CancellationToken.None);
+        foreach (FetchJob fetch in _fetches.Values.ToList())
+        {
+            long have = _incoming.TryGetValue(fetch.Id, out IncomingFile? file) ? file.Received : fetch.Offset;
+            if (fetch.Length > 0 && have >= fetch.Length)
+            {
+                _fetches.Remove(fetch.Id);
+                continue;
+            }
+            IWireSession? session = LiveSession;
+            if (session == null)
+                continue;
+            _downloadDirectory = fetch.Directory;
+            try
+            {
+                await session.SendAsync(WirePacket.Text($"files:getfile:{Environment.MachineName}", fetch.RemotePath + "\tresume\t" + have + "\t" + fetch.Id)).ConfigureAwait(false);
+                SetTransfer("Resuming " + Path.GetFileName(fetch.RemotePath) + "...");
+            }
+            catch (IOException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+        // A link of the same key that dropped within ten minutes gets its rights back (restored by the access centre). A fresh link starts with none.
+        LinkAccess? fresh = (LiveSession as GatedSession)?.Access;
+        if (fresh != null && !fresh.Has(Rights.View) && IsHostingScreen)
+            SetHostingScreen(false);
+        if (fresh != null && !fresh.Has(Rights.Files) && IsHostingFiles)
+            SetHostingFiles(false);
+        if (fresh != null && !fresh.WeAreViewer && Volatile.Read(ref _viewing) == 1)
+            EndViewing();
+        if (IsHostingScreen && Volatile.Read(ref _viewing) == 0)
+            await StartScreenShareAsync().ConfigureAwait(false);
+        else if (Volatile.Read(ref _viewing) == 1 && _session is { IsConnected: true })
+            await _session.SendAsync(WirePacket.Text("remote:resume")).ConfigureAwait(false);
+    }
+
+    private async Task SendPutAsync(PutJob job, CancellationToken cancellationToken)
+    {
+        if (!_putSending.TryAdd(job.Id, 1))
             return;
-        SetTransfer("Copying " + name + " to their PC...");
-        TrackBrowseTransfer(id);
-        await session.SendAsync(WirePacket.Text($"files:put:{id}", $"{remoteFolder}\t{name}\t{length}"), cancellationToken).ConfigureAwait(false);
-        await SendChunksAsync(session, "Put", id, name, length, localPath, cancellationToken).ConfigureAwait(false);
-        SetTransfer("Copied " + name + " to their PC.");
+        try
+        {
+            if (_stopped.Contains(job.Id) || !File.Exists(job.LocalPath))
+            {
+                _puts.Remove(job.Id);
+                TransferWindow.Finish(job.Id);
+                return;
+            }
+            if (!await PrepareSendAsync(cancellationToken).ConfigureAwait(false))
+            {
+                SetTransfer("Paused — reconnecting " + job.Name);
+                return;
+            }
+            IWireSession? session = LiveSession;
+            if (session == null)
+            {
+                SetTransfer("Paused — reconnecting " + job.Name);
+                return;
+            }
+            TaskCompletionSource<long> resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _inboxResume[job.Id] = resume;
+            TrackBrowseTransfer(job.Id);
+            SetTransfer("Copying " + job.Name + " to their PC...");
+            await session.SendAsync(WirePacket.Text($"files:put:{job.Id}", $"{job.RemoteFolder}\t{job.Name}\t{job.Length}"), cancellationToken).ConfigureAwait(false);
+            long have = job.Offset;
+            try
+            {
+                have = await resume.Task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+            }
+            _inboxResume.TryRemove(job.Id, out _);
+            await SendChunksAsync(session, "Put", job.Id, job.Name, job.Length, job.LocalPath, cancellationToken, have, sent => job.Offset = sent).ConfigureAwait(false);
+            if (_stopped.Contains(job.Id))
+                return;
+            _puts.Remove(job.Id);
+            SetTransfer("Copied " + job.Name + " to their PC.");
+        }
+        catch (OperationCanceledException)
+        {
+            SetTransfer("Paused — " + job.Name);
+        }
+        catch (Exception)
+        {
+            SetTransfer("Paused — reconnecting " + job.Name);
+        }
+        finally
+        {
+            _putSending.TryRemove(job.Id, out _);
+        }
     }
 
     private static async Task AckFrameAsync(IWireSession source, string seq)
@@ -1562,8 +1959,17 @@ public sealed class ConversationViewModel : IAsyncDisposable
 
     public async Task SendControlAsync(string payload, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrEmpty(payload) || Volatile.Read(ref _viewing) == 0)
+        // A picture setting (quality, pace, size) only changes what we already see: View rights are enough,
+        // the same rule the other side's gate uses. Mouse and keys still need Control.
+        bool picture = payload?.StartsWith("share:", StringComparison.Ordinal) == true;
+        if (string.IsNullOrEmpty(payload) || Volatile.Read(ref _viewing) == 0 || (!CanControlRemote && !picture))
+        {
+            if (picture)
+                Diag.Log("share: quality not sent (not viewing)");
             return;
+        }
+        if (picture)
+            Diag.Log("share: asking for " + payload);
         if (!await PrepareSendAsync(cancellationToken).ConfigureAwait(false))
             return;
         IWireSession? session = LiveSession;
@@ -1572,13 +1978,16 @@ public sealed class ConversationViewModel : IAsyncDisposable
         await session.SendAsync(WirePacket.Text("remote:input", payload), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task SendDiskFileAsync(IWireSession session, string path, string kind)
+    private async Task SendDiskFileAsync(IWireSession session, string path, string kind, string id = "", long offset = 0)
     {
         if (!File.Exists(path))
             return;
-        string id = Guid.NewGuid().ToString("N");
+        if (string.IsNullOrWhiteSpace(id))
+            id = Guid.NewGuid().ToString("N");
         string name = Path.GetFileName(path);
         long length = new FileInfo(path).Length;
+        if (offset >= length && length > 0)
+            return;
         if (kind.Equals("ClipFile", StringComparison.OrdinalIgnoreCase))
         {
             lock (_clipTransfers)
@@ -1586,7 +1995,31 @@ public sealed class ConversationViewModel : IAsyncDisposable
         }
         else
             TrackBrowseTransfer(id);
-        await SendChunksAsync(session, kind, id, name, length, path, CancellationToken.None).ConfigureAwait(false);
+        // One stream per id: a repeated request (resume, stall retry) replaces the running one,
+        // so the same file is never sent twice at once.
+        CancellationTokenSource mine = new();
+        lock (_serveStreams)
+        {
+            if (_serveStreams.Remove(id, out CancellationTokenSource? older))
+                older.Cancel();
+            _serveStreams[id] = mine;
+        }
+        try
+        {
+            await SendChunksAsync(session, kind, id, name, length, path, mine.Token, Math.Max(0, offset)).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (mine.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            lock (_serveStreams)
+            {
+                if (_serveStreams.TryGetValue(id, out CancellationTokenSource? current) && ReferenceEquals(current, mine))
+                    _serveStreams.Remove(id);
+            }
+            mine.Dispose();
+        }
     }
 
     private async Task SendChunksAsync(
@@ -1615,7 +2048,9 @@ public sealed class ConversationViewModel : IAsyncDisposable
                 return;
             }
             byte[] chunk = buffer[..read].ToArray();
-            await session.SendAsync(WirePacket.Binary($"{kind}:{id}:{name}:{length}:{sent}", chunk), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            // never cancel inside a send: half a sealed frame would break the link
+            await session.SendAsync(WirePacket.Binary($"{kind}:{id}:{name}:{length}:{sent}", chunk)).ConfigureAwait(false);
             sent += read;
             progress?.Invoke(sent);
             TransferWindow.Report(id, name, sent, Math.Max(1, length), () => CancelTransfer(id));
@@ -1725,6 +2160,12 @@ public sealed class ConversationViewModel : IAsyncDisposable
         }
 
         bool chatFile = file.Path.StartsWith(_incomingDirectory, StringComparison.OrdinalIgnoreCase);
+        if (TryWireFile(packet.Instruction, out _, out _, out long total, out long at))
+        {
+            file.Seek(at);
+            if (_fetches.TryGetValue(id, out FetchJob? known))
+                known.Length = total;
+        }
         if (_stopped.Contains(id))
         {
             file.Abort();
@@ -1749,9 +2190,12 @@ public sealed class ConversationViewModel : IAsyncDisposable
                 TransferStatus = "Saved " + file.Name;
             NotifyChanged();
         });
+        if (_fetches.TryGetValue(id, out FetchJob? fetch))
+            fetch.Offset = file.Received;
         if (file.Completed)
         {
             _incoming.Remove(id);
+            _fetches.Remove(id);
             if (!chatFile)
             {
                 SetTransfer("Saved " + file.Name + " on this PC.");
@@ -2121,7 +2565,9 @@ public sealed class ConversationViewModel : IAsyncDisposable
         IWireSession? session = LiveSession;
         if (index < 0 || index >= _explorerPaths.Count || session == null)
             return null;
-        return BeginPaste(_explorerOffers[index], explorer: true, () => session.SendAsync(WirePacket.Text($"files:getfile:{Environment.MachineName}", _explorerPaths[index] + "\tclip")));
+        string path = _explorerPaths[index];
+        // the id lets our gate accept the reply as one we asked for
+        return BeginPaste(_explorerOffers[index], explorer: true, id => session.SendAsync(WirePacket.Text($"files:getfile:{Environment.MachineName}", path + "\tclip\t0\t" + id)));
     }
 
     private ChunkStream? BeginRemotePaste(int index)
@@ -2129,10 +2575,10 @@ public sealed class ConversationViewModel : IAsyncDisposable
         IWireSession? session = LiveSession;
         if (index < 0 || index >= _remoteOffers.Count || session == null)
             return null;
-        return BeginPaste(_remoteOffers[index], explorer: false, () => session.SendAsync(WirePacket.Text("remote:clipget", index.ToString())));
+        return BeginPaste(_remoteOffers[index], explorer: false, _ => session.SendAsync(WirePacket.Text("remote:clipget", index.ToString())));
     }
 
-    private ChunkStream BeginPaste(ClipOffer offer, bool explorer, Func<Task> request)
+    private ChunkStream BeginPaste(ClipOffer offer, bool explorer, Func<string, Task> request)
     {
         lock (_clipGate)
         {
@@ -2147,6 +2593,9 @@ public sealed class ConversationViewModel : IAsyncDisposable
 
         ChunkStream stream = new(offer.Size);
         PasteJob created = new(stream, "paste-" + Guid.NewGuid().ToString("N"), offer.Name, offer.Size, explorer);
+        string networkId = Guid.NewGuid().ToString("N");
+        if (explorer)
+            created.NetworkId = networkId;
         lock (_clipGate)
         {
             PasteJob? existing = _pastes.FirstOrDefault(job =>
@@ -2159,7 +2608,7 @@ public sealed class ConversationViewModel : IAsyncDisposable
             _pastes.Add(created);
         }
         TransferWindow.Report(created.Progress, created.Name, 0, Math.Max(1, created.Size), () => CancelPaste(created));
-        _ = request();
+        _ = request(networkId);
         return stream;
     }
 
@@ -2272,7 +2721,7 @@ public sealed class ConversationViewModel : IAsyncDisposable
 
     private void SessionProtocolMismatch()
     {
-        UpdateState(ConversationState.ProtocolMismatch, "Update Kdock on both PCs.");
+        UpdateState(ConversationState.ProtocolMismatch, "Update " + Brand.Name + " on both PCs.");
     }
 
     private void UpdateState(ConversationState state, string status)
@@ -2322,6 +2771,41 @@ public sealed class ConversationViewModel : IAsyncDisposable
         _liveGate.Dispose();
     }
 
+    private sealed class PutJob
+    {
+        public PutJob(string id, string localPath, string remoteFolder, string name, long length)
+        {
+            Id = id;
+            LocalPath = localPath;
+            RemoteFolder = remoteFolder;
+            Name = name;
+            Length = length;
+        }
+
+        public string Id { get; }
+        public string LocalPath { get; }
+        public string RemoteFolder { get; }
+        public string Name { get; }
+        public long Length { get; }
+        public long Offset { get; set; }
+    }
+
+    private sealed class FetchJob
+    {
+        public FetchJob(string id, string remotePath, string directory)
+        {
+            Id = id;
+            RemotePath = remotePath;
+            Directory = directory;
+        }
+
+        public string Id { get; }
+        public string RemotePath { get; }
+        public string Directory { get; }
+        public long Length { get; set; }
+        public long Offset { get; set; }
+    }
+
     private sealed class PasteJob
     {
         public PasteJob(ChunkStream stream, string progress, string name, long size, bool explorer)
@@ -2347,8 +2831,10 @@ public sealed class ConversationViewModel : IAsyncDisposable
         private FileStream? _stream;
         public IncomingFile(string id, string name, long length, string directory, bool keepName = false, bool inbox = false)
         {
+            Name = PathGuard.SafeName(name) ?? "file";
+            if (!PathGuard.IsSafeId(id))
+                id = Guid.NewGuid().ToString("N");
             Id = id;
-            Name = Sanitize(name);
             Length = length;
             Inbox = inbox;
             if (inbox)
@@ -2418,12 +2904,6 @@ public sealed class ConversationViewModel : IAsyncDisposable
             catch (IOException)
             {
             }
-        }
-        private static string Sanitize(string name)
-        {
-            foreach (char invalid in System.IO.Path.GetInvalidFileNameChars())
-                name = name.Replace(invalid, '_');
-            return name;
         }
     }
 }

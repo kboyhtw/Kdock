@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Settings"
         Icon="pack://application:,,,/Resources/kdock.ico"
+        ShowInTaskbar="True"
         Width="520"
         SizeToContent="Height"
         WindowStyle="None"
@@ -14,7 +15,10 @@
             <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceRaisedBrush}" CornerRadius="12,12,0,0" Padding="8,4,4,4" MouseLeftButtonDown="HeaderDrag">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Content="✕" Click="CloseClick" Style="{StaticResource CaptionCloseButton}" Width="36" Height="32"/>
-                    <TextBlock Text="Settings" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                        <Image Source="pack://application:,,,/Resources/lookit-icon.png" Width="28" Height="28" Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <TextBlock Text="Settings" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </StackPanel>
                 </DockPanel>
             </Border>
             <StackPanel Margin="24,16,24,24">
@@ -26,13 +30,32 @@
                     </StackPanel>
                 </Border>
 
-                <TextBlock Text="Meeting server" Style="{StaticResource SectionLabel}"/>
-                <TextBlock Text="Used to find other PCs on the internet. Both PCs must use the same server." TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,0,0,8"/>
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="Save" Click="SaveServerClick" Style="{StaticResource AccentButton}" Padding="16,8" Margin="8,0,0,0"/>
-                    <TextBox x:Name="ServerBox" Height="36" Tag="kdockserver.runasp.net"/>
-                </DockPanel>
-                <TextBlock x:Name="ServerStatus" FontSize="12" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,8,0,0"/>
+                <TextBlock Text="Startup" Style="{StaticResource SectionLabel}"/>
+                <Border Background="{DynamicResource SurfaceCardBrush}" CornerRadius="10" Padding="14" Margin="0,0,0,4" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                    <CheckBox x:Name="StartupCheck" Content="Run Lookit when I sign in to Windows" Checked="StartupChanged" Unchecked="StartupChanged"/>
+                </Border>
+
+                <TextBlock Text="Remote screen" Style="{StaticResource SectionLabel}"/>
+                <Border Background="{DynamicResource SurfaceCardBrush}" CornerRadius="10" Padding="14" Margin="0,0,0,4" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                    <StackPanel>
+                        <CheckBox x:Name="GpuCheck" Content="Use the graphics card to show the remote screen" Checked="GpuChanged" Unchecked="GpuChanged"/>
+                        <TextBlock Text="Uses less processor. Turn it off if the picture jumps back to older frames; some laptop graphics drivers do that."
+                                   TextWrapping="Wrap" FontSize="12" Margin="26,6,0,0" Foreground="{DynamicResource MutedTextBrush}"/>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="Administrator" Style="{StaticResource SectionLabel}"/>
+                <Border Background="{DynamicResource SurfaceCardBrush}" CornerRadius="10" Padding="14" Margin="0,0,0,4" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                    <StackPanel>
+                        <CheckBox x:Name="AdminCheck" Content="Run Lookit as administrator" Checked="AdminChanged" Unchecked="AdminChanged"/>
+                        <TextBlock Text="Lets people you allow to control this PC use admin windows such as Task Manager and installers. Windows asks once to allow it. Dragging files from File Explorer onto Lookit windows does not work while Lookit runs as administrator; use the Attach button in a chat instead."
+                                   TextWrapping="Wrap" FontSize="12" Margin="26,6,0,0" Foreground="{DynamicResource MutedTextBrush}"/>
+                        <TextBlock x:Name="AdminStatusText" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Margin="26,6,0,0"/>
+                        <TextBlock x:Name="AdminNoteText" TextWrapping="Wrap" FontSize="12" Margin="26,4,0,0" Visibility="Collapsed" Foreground="{DynamicResource MutedTextBrush}"/>
+                    </StackPanel>
+                </Border>
+
+                <updates:UpdatePanel xmlns:updates="clr-namespace:Kdock.App.Updates" Margin="0,12,0,0"/>
             </StackPanel>
         </DockPanel>
     </Border>

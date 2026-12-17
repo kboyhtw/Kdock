@@ -1,0 +1,29 @@
+name: lookit
+description: Lookit on Android — chat, files, and a Windows screen. The phone does not share its own screen.
+publish_to: "none"
+version: 0.5.0+16
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  file_picker: ^8.1.7
+  http: ^1.2.2
+  image: ^4.5.4
+  path: ^1.9.1
+  path_provider: ^2.1.5
+  shared_preferences: ^2.3.4
+  web_socket_channel: ^3.0.2
+  pointycastle: ^4.0.0
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/lookit.png

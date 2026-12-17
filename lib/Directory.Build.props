@@ -1,0 +1,8 @@
+<Project>
+  <!-- The settings VisionPilot's Directory.Build.props gives these projects there. -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>

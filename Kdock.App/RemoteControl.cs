@@ -47,7 +47,10 @@ internal static class RemoteControl
                 && int.TryParse(parts[0], out int shareQuality)
                 && int.TryParse(parts[1], out int sharePace)
                 && int.TryParse(parts[2], out int shareWidth))
+            {
                 share?.Configure(Math.Clamp(shareQuality, 30, 95), Math.Clamp(sharePace, 8, 200), shareWidth);
+                Diag.Log("share: viewer asked for " + input + (share == null ? " (not sharing)" : ""));
+            }
             return;
         }
         if (share == null)
@@ -89,7 +92,8 @@ internal static class RemoteControl
             _yieldToLocal = false;
         }
 
-        SetCursorPos(x, y);
+        System.Drawing.Point placed = PointerSpace.ToScreen(x, y);
+        SetCursorPos(placed.X, placed.Y);
         uint flags = action switch
         {
             "ld" => LeftDown,
@@ -126,4 +130,40 @@ internal static class RemoteControl
 
     [DllImport("user32.dll")]
     private static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+}
+
+/// Picture pixels and the Windows cursor are not always the same grid.
+/// The capture reports its own size and the monitor's top-left. A click in
+/// that picture is scaled onto the screen the cursor actually uses.
+static class PointerSpace
+{
+    static int _originX;
+    static int _originY;
+    static int _pictureW = 1;
+    static int _pictureH = 1;
+    static int _screenW = 1;
+    static int _screenH = 1;
+
+    public static System.Drawing.Rectangle ScreenBounds =>
+        System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? System.Drawing.Rectangle.Empty;
+
+    public static void Publish(int originX, int originY, int pictureW, int pictureH)
+    {
+        System.Drawing.Rectangle bounds = ScreenBounds;
+        _originX = originX;
+        _originY = originY;
+        _pictureW = Math.Max(1, pictureW);
+        _pictureH = Math.Max(1, pictureH);
+        _screenW = bounds.Width > 1 ? bounds.Width : _pictureW;
+        _screenH = bounds.Height > 1 ? bounds.Height : _pictureH;
+    }
+
+    public static System.Drawing.Point ToScreen(int pictureX, int pictureY) =>
+        new(_originX + Scale(pictureX, _pictureW, _screenW), _originY + Scale(pictureY, _pictureH, _screenH));
+
+    public static int ToPictureX(int screenX) => Scale(screenX - _originX, _screenW, _pictureW);
+
+    public static int ToPictureY(int screenY) => Scale(screenY - _originY, _screenH, _pictureH);
+
+    static int Scale(int value, int from, int to) => from == to ? value : (int)Math.Round(value * (double)to / from);
 }

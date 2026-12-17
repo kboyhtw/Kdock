@@ -1,10 +1,13 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Shell;
 using System.Windows.Threading;
 
 namespace Kdock.App;
@@ -19,7 +22,12 @@ public partial class RemoteWindow : Window
     private DateTime _lastMove;
     private bool _hasSent;
     private bool _full;
+    private bool _filled;
+    private Rect _restore = Rect.Empty;
     private bool _pinned = true;
+    private double _barX = double.NaN;
+    private bool _dragBar;
+    private double _dragGrab;
     private readonly object _frameLock = new();
     private readonly Queue<FramePiece> _pieces = new();
     private int _frameBusy;
@@ -57,8 +65,9 @@ public partial class RemoteWindow : Window
     private byte[]? _pixels;
     private int _pixelW;
     private int _pixelH;
-    private readonly WriteableBitmap?[] _bitmaps = new WriteableBitmap?[2];
-    private int _bitmapIndex;
+    // One bitmap only. Swapping between two let WPF show a cached copy of the other one
+    // (an older frame) when a small picture is stretched to a large window.
+    private WriteableBitmap? _bitmap;
     private H264Decoder? _video;
     private readonly DispatcherTimer _cursorTimer;
     private DateTime _steerUntil;
@@ -78,12 +87,18 @@ public partial class RemoteWindow : Window
         _conversation = conversation;
         _openFiles = openFiles;
         InitializeComponent();
+        WindowSkin.Apply(this);
+        TaskbarIdentity.Separate(this, "Decimal.Lookit.Remote." + Guid.NewGuid().ToString("N"));
         RenderOptions.SetBitmapScalingMode(ScreenImage, BitmapScalingMode.Linear);
+        SourceInitialized += (_, _) => ApplyDrawingMode();
+        AppSettings.Current.Changed += OnSettingsChanged;
         Focusable = true;
         QualityBox.ItemsSource = ScreenShareService.Presets;
         QualityBox.SelectedIndex = 2;
         ChatList.ItemsSource = conversation.Transcript;
         _conversation.BeginClipboardSync();
+        _conversation.ControlChanged += OnControlChanged;
+        Loaded += (_, _) => ShowControlState();
         conversation.Changed += () => Dispatcher.BeginInvoke(() =>
         {
             if (!ReferenceEquals(ChatList.ItemsSource, conversation.Transcript))
@@ -97,7 +112,27 @@ public partial class RemoteWindow : Window
         _statsTimer.Start();
         Dispatcher.Hooks.OperationStarted += OperationStarted;
         Dispatcher.Hooks.OperationCompleted += OperationCompleted;
-        new Thread(WatchFreezes) { IsBackground = true, Name = "Kdock freeze watch" }.Start();
+        new Thread(WatchFreezes) { IsBackground = true, Name = Brand.Name + " freeze watch" }.Start();
+    }
+
+    private void OnControlChanged() => Dispatcher.BeginInvoke(ShowControlState);
+
+    private void ShowControlState()
+    {
+        bool control = _conversation.CanControlRemote;
+        ViewOnlyLabel.Visibility = control ? Visibility.Collapsed : Visibility.Visible;
+        AskControlButton.Visibility = control ? Visibility.Collapsed : Visibility.Visible;
+        AskControlButton.IsEnabled = true;
+        AskControlButton.Content = "Ask for control";
+    }
+
+    private async void AskControlClick(object sender, RoutedEventArgs e)
+    {
+        AskControlButton.IsEnabled = false;
+        AskControlButton.Content = "Waiting...";
+        try { await _conversation.AskForControlAsync(); }
+        catch { }
+        ShowControlState();
     }
 
     private void OperationStarted(object? sender, DispatcherHookEventArgs e) => _opStarted = Environment.TickCount64;
@@ -146,7 +181,7 @@ public partial class RemoteWindow : Window
                     $"memory {GC.GetTotalMemory(false) / (1024 * 1024)} MB · pictures arrived during freeze {(pieceGap < lasted ? "yes" : "no")}";
                 try
                 {
-                    File.AppendAllText(Path.Combine(App.State.DataDirectory, "view.log"), line + Environment.NewLine);
+                    AppendViewLog(line + Environment.NewLine);
                 }
                 catch (IOException)
                 {
@@ -180,7 +215,7 @@ public partial class RemoteWindow : Window
         {
             try
             {
-                File.AppendAllText(Path.Combine(App.State.DataDirectory, "view.log"), $"{DateTime.Now:HH:mm:ss} {text}{Environment.NewLine}");
+                AppendViewLog($"{DateTime.Now:HH:mm:ss} {text}{Environment.NewLine}");
             }
             catch (IOException)
             {
@@ -378,12 +413,12 @@ public partial class RemoteWindow : Window
         {
             _sourceWidth = screenW > 1 ? screenW : shownW;
             _sourceHeight = screenH > 1 ? screenH : shownH;
-            _bitmapIndex ^= 1;
-            WriteableBitmap? bitmap = _bitmaps[_bitmapIndex];
+            WriteableBitmap? bitmap = _bitmap;
             if (bitmap == null || bitmap.PixelWidth != shownW || bitmap.PixelHeight != shownH)
-                _bitmaps[_bitmapIndex] = bitmap = new WriteableBitmap(shownW, shownH, 96, 96, PixelFormats.Bgr24, null);
+                _bitmap = bitmap = new WriteableBitmap(shownW, shownH, 96, 96, PixelFormats.Bgr24, null);
             bitmap.WritePixels(new System.Windows.Int32Rect(0, 0, shownW, shownH), buffer, stride, 0);
-            ScreenImage.Source = bitmap;
+            if (!ReferenceEquals(ScreenImage.Source, bitmap))
+                ScreenImage.Source = bitmap;
             _presented++;
             _lastPresentTick = Environment.TickCount64;
             PlaceCursor();
@@ -476,6 +511,60 @@ public partial class RemoteWindow : Window
         screenH = _screenH;
     }
 
+    // view.log holds picture counts only (no names, no file paths). It starts again past 512 KB,
+    // like share.log, so a long viewing session cannot fill the disk.
+    private static void AppendViewLog(string text)
+    {
+        try
+        {
+            string path = Path.Combine(App.State.DataDirectory, "view.log");
+            FileInfo info = new(path);
+            if (info.Exists && info.Length > 512 * 1024)
+                info.Delete();
+            File.AppendAllText(path, text);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private bool? _drawnOnGpu;
+
+    private void OnSettingsChanged() => Dispatcher.BeginInvoke(ApplyDrawingMode);
+
+    // Some laptop graphics drivers keep showing an older copy of a picture that WPF updates
+    // many times a second, so the remote screen seems to jump back. So by default this window
+    // is drawn without the graphics card; Settings > Remote screen turns the card back on.
+    private void ApplyDrawingMode()
+    {
+        bool gpu = AppSettings.Current.RemoteScreenUsesGpu;
+        if (_drawnOnGpu == gpu)
+            return;
+        try
+        {
+            if (PresentationSource.FromVisual(this) is not HwndSource source || source.CompositionTarget == null)
+                return;
+            source.CompositionTarget.RenderMode = gpu ? RenderMode.Default : RenderMode.SoftwareOnly;
+            _drawnOnGpu = gpu;
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        try
+        {
+            AppendViewLog($"{DateTime.Now:HH:mm:ss} drawing: {(gpu ? "graphics card" : "software")} · tier {RenderCapability.Tier >> 16}{Environment.NewLine}");
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
     private void Fail(string reason)
     {
         Interlocked.Increment(ref _failed);
@@ -545,24 +634,200 @@ public partial class RemoteWindow : Window
         await _conversation.SendTextAsync(text);
     }
 
+    private void HeaderDrag(object sender, MouseButtonEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _full)
+            return;
+        if (e.OriginalSource is System.Windows.DependencyObject source)
+        {
+            while (source != null)
+            {
+                if (source is System.Windows.Controls.Button)
+                    return;
+                source = VisualTreeHelper.GetParent(source);
+            }
+        }
+        if (e.ClickCount == 2)
+        {
+            ToggleFill();
+            e.Handled = true;
+            return;
+        }
+        if (_filled)
+            ToggleFill();
+        DragMove();
+    }
+
+    private void MinimizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void MaximizeClick(object sender, RoutedEventArgs e) => ToggleFill();
+
+    private void CloseClick(object sender, RoutedEventArgs e) => StopClick(sender, e);
+
+    private void ToggleFill()
+    {
+        if (_full)
+            return;
+        if (_filled)
+        {
+            if (_restore.Width > 0 && _restore.Height > 0)
+            {
+                Left = _restore.X;
+                Top = _restore.Y;
+                Width = _restore.Width;
+                Height = _restore.Height;
+            }
+            WindowState = WindowState.Normal;
+            _filled = false;
+            MaxButton.Content = "☐";
+            MaxButton.ToolTip = "Maximize";
+            return;
+        }
+        _restore = new Rect(Left, Top, ActualWidth, ActualHeight);
+        Rect area = SystemParameters.WorkArea;
+        WindowState = WindowState.Normal;
+        Left = area.Left;
+        Top = area.Top;
+        Width = area.Width;
+        Height = area.Height;
+        _filled = true;
+        MaxButton.Content = "❐";
+        MaxButton.ToolTip = "Restore";
+    }
+
     private void FullClick(object sender, RoutedEventArgs e)
     {
         _full = !_full;
         if (_full)
         {
-            WindowStyle = WindowStyle.None;
-            WindowState = WindowState.Maximized;
+            if (!_filled)
+                _restore = new Rect(Left, Top, ActualWidth, ActualHeight);
+            WindowChrome.SetWindowChrome(this, null);
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Normal;
+            Topmost = true;
+            CoverMonitor();
+            ShellFrame.BorderThickness = new Thickness(0);
+            TitleBar.Visibility = Visibility.Collapsed;
             FullButton.Content = "Exit full screen";
-            if (!_pinned)
-                CommandBar.Visibility = Visibility.Collapsed;
+            PlaceBar(floating: true);
         }
         else
         {
-            WindowStyle = WindowStyle.SingleBorderWindow;
+            Topmost = false;
+            ResizeMode = ResizeMode.CanResizeWithGrip;
             WindowState = WindowState.Normal;
+            if (_restore.Width > 0 && _restore.Height > 0)
+            {
+                Left = _restore.X;
+                Top = _restore.Y;
+                Width = _restore.Width;
+                Height = _restore.Height;
+            }
+            _filled = false;
+            MaxButton.Content = "☐";
+            MaxButton.ToolTip = "Maximize";
+            ShellFrame.BorderThickness = new Thickness(1);
+            TitleBar.Visibility = Visibility.Visible;
             FullButton.Content = "Full screen";
-            CommandBar.Visibility = Visibility.Visible;
+            PlaceBar(floating: false);
+            WindowSkin.Apply(this);
         }
+    }
+
+    private void PlaceBar(bool floating)
+    {
+        if (CommandBar.Parent is System.Windows.Controls.Panel parent)
+            parent.Children.Remove(CommandBar);
+        if (floating)
+        {
+            CommandBar.ClearValue(System.Windows.Controls.DockPanel.DockProperty);
+            CommandBar.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
+            CommandBar.VerticalAlignment = System.Windows.VerticalAlignment.Top;
+            CommandBar.Padding = new Thickness(8);
+            CommandBar.CornerRadius = new CornerRadius(10);
+            CommandBar.BorderThickness = new Thickness(1);
+            CommandBar.Visibility = Visibility.Visible;
+            PictureHost.Children.Add(CommandBar);
+            BarGrip.Visibility = Visibility.Visible;
+            ApplyBarX();
+            if (_pinned)
+                ShowBar();
+            else
+                HideBar();
+            return;
+        }
+        System.Windows.Controls.DockPanel.SetDock(CommandBar, System.Windows.Controls.Dock.Top);
+        CommandBar.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
+        CommandBar.VerticalAlignment = System.Windows.VerticalAlignment.Center;
+        CommandBar.Margin = new Thickness(0);
+        CommandBar.Padding = new Thickness(8, 4, 8, 4);
+        CommandBar.CornerRadius = new CornerRadius(0);
+        CommandBar.BorderThickness = new Thickness(0, 0, 0, 1);
+        if (TitleBar.Parent is System.Windows.Controls.DockPanel frame)
+            frame.Children.Insert(1, CommandBar);
+        BarGrip.Visibility = Visibility.Collapsed;
+        ShowBar();
+        CommandBar.Visibility = _pinned ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ApplyBarX()
+    {
+        if (!ReferenceEquals(CommandBar.Parent, PictureHost))
+            return;
+        double width = CommandBar.ActualWidth;
+        double host = PictureHost.ActualWidth;
+        if (width < 1 || host < 1)
+            return;
+        if (double.IsNaN(_barX))
+            _barX = Math.Max(0, (host - width) / 2);
+        _barX = Math.Clamp(_barX, 0, Math.Max(0, host - width));
+        CommandBar.Margin = new Thickness(_barX, 5, 0, 0);
+    }
+
+    private void ShowBar()
+    {
+        CommandBar.Opacity = 1;
+        CommandBar.IsHitTestVisible = true;
+    }
+
+    private void HideBar()
+    {
+        if (_dragBar)
+            return;
+        CommandBar.Opacity = 0;
+        CommandBar.IsHitTestVisible = false;
+    }
+
+    private bool OverBar(System.Windows.Point point)
+    {
+        double width = CommandBar.ActualWidth;
+        if (width < 1 || double.IsNaN(_barX))
+            return false;
+        return point.Y <= 5 && point.X >= _barX && point.X <= _barX + width;
+    }
+
+    private void CoverMonitor()
+    {
+        nint hwnd = new WindowInteropHelper(this).EnsureHandle();
+        nint monitor = MonitorFromWindow(hwnd, 2);
+        MonitorInfo info = new() { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (hwnd == 0 || monitor == 0 || !GetMonitorInfo(monitor, ref info))
+        {
+            Left = 0;
+            Top = 0;
+            Width = SystemParameters.PrimaryScreenWidth;
+            Height = SystemParameters.PrimaryScreenHeight;
+            return;
+        }
+        PresentationSource? source = PresentationSource.FromVisual(this);
+        double scaleX = source?.CompositionTarget?.TransformFromDevice.M11 ?? 1;
+        double scaleY = source?.CompositionTarget?.TransformFromDevice.M22 ?? 1;
+        Left = info.Monitor.Left * scaleX;
+        Top = info.Monitor.Top * scaleY;
+        Width = (info.Monitor.Right - info.Monitor.Left) * scaleX;
+        Height = (info.Monitor.Bottom - info.Monitor.Top) * scaleY;
+        SetWindowPos(hwnd, new nint(-1), info.Monitor.Left, info.Monitor.Top, info.Monitor.Right - info.Monitor.Left, info.Monitor.Bottom - info.Monitor.Top, 0x0040);
     }
 
     private void PinClick(object sender, RoutedEventArgs e)
@@ -570,18 +835,76 @@ public partial class RemoteWindow : Window
         _pinned = !_pinned;
         PinGlyph.Text = _pinned ? "\uE77A" : "\uE718";
         PinButton.ToolTip = _pinned ? "Unpin toolbar" : "Pin toolbar";
-        if (_pinned)
-            CommandBar.Visibility = Visibility.Visible;
-        else if (_full)
-            CommandBar.Visibility = Visibility.Collapsed;
+        PlaceBar(floating: _full || !_pinned);
+    }
+
+    private void TitleMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+    }
+
+    private void BarSizeChanged(object sender, SizeChangedEventArgs e) => ApplyBarX();
+
+    private void GripDown(object sender, MouseButtonEventArgs e) => BeginBarDrag(e);
+
+    private void BarMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is System.Windows.DependencyObject source)
+        {
+            while (source != null)
+            {
+                if (source is System.Windows.Controls.Button or System.Windows.Controls.ComboBox)
+                    return;
+                source = VisualTreeHelper.GetParent(source);
+            }
+        }
+        BeginBarDrag(e);
+    }
+
+    private void BeginBarDrag(MouseButtonEventArgs e)
+    {
+        if (!ReferenceEquals(CommandBar.Parent, PictureHost))
+            return;
+        _dragBar = true;
+        _dragGrab = e.GetPosition(CommandBar).X;
+        CommandBar.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void BarMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (!_dragBar)
+            return;
+        System.Windows.Point point = e.GetPosition(PictureHost);
+        _barX = point.X - _dragGrab;
+        ApplyBarX();
+        e.Handled = true;
+    }
+
+    private void BarMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_dragBar)
+            return;
+        _dragBar = false;
+        CommandBar.ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    private void BarMouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (_pinned || _dragBar || !ReferenceEquals(CommandBar.Parent, PictureHost))
+            return;
+        if (!OverBar(e.GetPosition(PictureHost)))
+            HideBar();
     }
 
     private void UpdateBar(System.Windows.Point point)
     {
-        if (!_full || _pinned)
+        if (_pinned || _dragBar || !ReferenceEquals(CommandBar.Parent, PictureHost))
             return;
-        bool show = point.Y < 56 && Math.Abs(point.X - PictureHost.ActualWidth / 2) < 240;
-        CommandBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (OverBar(point))
+            ShowBar();
+        else if (!CommandBar.IsMouseOver)
+            HideBar();
     }
 
     private void PictureMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
@@ -695,7 +1018,38 @@ public partial class RemoteWindow : Window
         PlaceCursor();
     }
 
-    private void PictureSizeChanged(object sender, SizeChangedEventArgs e) => PlaceCursor();
+    private void PictureSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        PlaceCursor();
+        ApplyBarX();
+    }
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromWindow(nint hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int width, int height, uint flags);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
+    }
 
     private void NoteSteering()
     {
@@ -774,6 +1128,8 @@ public partial class RemoteWindow : Window
         _watching = false;
         Dispatcher.Hooks.OperationStarted -= OperationStarted;
         Dispatcher.Hooks.OperationCompleted -= OperationCompleted;
+        _conversation.ControlChanged -= OnControlChanged;
+        AppSettings.Current.Changed -= OnSettingsChanged;
         _conversation.EndClipboardSync();
         _video?.Dispose();
         base.OnClosed(e);

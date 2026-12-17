@@ -20,13 +20,18 @@ public sealed class AppSettings
 
     public string Theme { get; set; } = "Dark";
     public bool ClipboardSharing { get; set; } = true;
+    public bool RunAtStartup { get; set; }
+    // Off by default: some laptop drivers show old frames when the remote screen is drawn on the graphics card.
+    public bool RemoteScreenUsesGpu { get; set; }
+    // Off by default: lets people with the Control right use administrator windows (Task Manager, installers). Windows asks once.
+    public bool RunAsAdministrator { get; set; }
     public event Action? Changed;
 
     public void Save()
     {
         try
         {
-            File.WriteAllText(_path, JsonSerializer.Serialize(new Stored { Theme = Theme, ClipboardSharing = ClipboardSharing }, Json));
+            File.WriteAllText(_path, JsonSerializer.Serialize(new Stored { Theme = Theme, ClipboardSharing = ClipboardSharing, RunAtStartup = RunAtStartup, RemoteScreenUsesGpu = RemoteScreenUsesGpu, RunAsAdministrator = RunAsAdministrator }, Json));
         }
         catch (IOException)
         {
@@ -72,6 +77,9 @@ public sealed class AppSettings
             if (!string.IsNullOrWhiteSpace(stored.Theme))
                 Theme = stored.Theme;
             ClipboardSharing = stored.ClipboardSharing;
+            RunAtStartup = stored.RunAtStartup;
+            RemoteScreenUsesGpu = stored.RemoteScreenUsesGpu;
+            RunAsAdministrator = stored.RunAsAdministrator;
         }
         catch (IOException)
         {
@@ -94,5 +102,8 @@ public sealed class AppSettings
     {
         public string Theme { get; set; } = "Dark";
         public bool ClipboardSharing { get; set; } = true;
+        public bool RunAtStartup { get; set; }
+        public bool RemoteScreenUsesGpu { get; set; }
+        public bool RunAsAdministrator { get; set; }
     }
 }

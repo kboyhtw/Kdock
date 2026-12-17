@@ -28,17 +28,24 @@ sealed class DesktopDuplicator : IDisposable
     private int _version;
     private bool _disposed;
 
-    private DesktopDuplicator(IDXGIOutputDuplication duplication, ID3D11Device device, ID3D11DeviceContext context, int width, int height)
+    private readonly int _originX;
+    private readonly int _originY;
+
+    private DesktopDuplicator(IDXGIOutputDuplication duplication, ID3D11Device device, ID3D11DeviceContext context, int width, int height, int originX, int originY)
     {
         _duplication = duplication;
         _device = device;
         _context = context;
         _width = width;
         _height = height;
+        _originX = originX;
+        _originY = originY;
     }
 
     public int Width => _width;
     public int Height => _height;
+    public int OriginX => _originX;
+    public int OriginY => _originY;
     public bool Dead { get; private set; }
 
     public static DesktopDuplicator? TryOpen()
@@ -100,7 +107,7 @@ sealed class DesktopDuplicator : IDisposable
             var desktop = description.DesktopCoordinates;
             int width = Math.Max(1, desktop.Right - desktop.Left);
             int height = Math.Max(1, desktop.Bottom - desktop.Top);
-            return new DesktopDuplicator(duplication, device, context, width, height);
+            return new DesktopDuplicator(duplication, device, context, width, height, desktop.Left, desktop.Top);
         }
         catch
         {

@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 
 namespace Kdock.App;
@@ -40,8 +41,11 @@ internal static class WindowSkin
         PaintFrame(window);
     }
 
+    private static ImageSource? _appIcon;
+
     private static void PaintFrame(Window window)
     {
+        window.Icon = AppIcon();
         nint hwnd = new WindowInteropHelper(window).EnsureHandle();
         if (hwnd == 0)
             return;
@@ -51,6 +55,18 @@ internal static class WindowSkin
         uint colorRef = color.R | ((uint)color.G << 8) | ((uint)color.B << 16);
         DwmSetWindowAttribute(hwnd, 34, ref colorRef, sizeof(uint));
         DwmSetWindowAttribute(hwnd, 35, ref colorRef, sizeof(uint));
+    }
+
+    private static ImageSource AppIcon()
+    {
+        if (_appIcon != null)
+            return _appIcon;
+        _appIcon = BitmapFrame.Create(
+            new Uri("pack://application:,,,/Resources/lookit-icon.png"),
+            BitmapCreateOptions.None,
+            BitmapCacheOption.OnLoad);
+        _appIcon.Freeze();
+        return _appIcon;
     }
 
     [DllImport("dwmapi.dll")]

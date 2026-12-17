@@ -49,6 +49,11 @@ public partial class DockWindow : Window, INotifyPropertyChanged
     {
         InitializeComponent();
         WindowSkin.Apply(this);
+        if (AdminMode.IsElevated())
+        {
+            AdminBadge.Visibility = Visibility.Visible;
+            Title += " (Administrator)";
+        }
         DataContext = this;
         _appsFolder = Path.Combine(App.State.DataDirectory, "Apps");
         _notesFolder = Path.Combine(App.State.DataDirectory, "Notes");
@@ -70,7 +75,7 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         _clipTimer.Tick += (_, _) => CaptureClipboard();
         _clipTimer.Start();
         App.CallReceived += HandleIncomingCall;
-        App.PairRequested += HandleIncomingPair;
+        App.DeskIdChanged += () => Dispatcher.InvokeAsync(() => OnPropertyChanged(nameof(DisplayDeskId)));
         App.Sessions.PermissionAsked += SessionPermissionAsked;
         App.Sessions.AccessChanged += SessionAccessChanged;
         NoticeBoard.Changed += NoticesChanged;
@@ -112,21 +117,26 @@ public partial class DockWindow : Window, INotifyPropertyChanged
 
     private async Task HandleIncomingCall(IncomingCall call)
     {
-        await Dispatcher.InvokeAsync(OpenPeople);
-        if (_peopleWindow != null)
-            await _peopleWindow.AcceptIncomingCall(call);
-    }
-
-    private async Task HandleIncomingPair(IncomingPair pair)
-    {
-        await Dispatcher.InvokeAsync(() =>
+        // The access step runs first and does not need the people window. A refused or unanswered call opens nothing.
+        ConversationViewModel? peer;
+        try
         {
-            string who = App.Conversation.Inbox.NameFor(pair.FromId);
-            PairCodeWindow.ShowCode(this, who, pair.Code);
-        });
+            peer = await App.AcceptMeetingCallAsync(call, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            return;
+        }
+        if (peer == null)
+            return;
+        await Dispatcher.InvokeAsync(() => OpenPeople(activate: false));
+        if (_peopleWindow != null)
+            await _peopleWindow.ShowAcceptedCall(peer, call);
     }
 
-    private void OpenPeople()
+    private void OpenPeople() => OpenPeople(activate: true);
+
+    private void OpenPeople(bool activate)
     {
         if (_peopleWindow == null)
         {
@@ -140,8 +150,11 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         }
 
         Visibility = Visibility.Visible;
+        if (!activate)
+            _peopleWindow.ShowActivated = false;
         _peopleWindow.Show();
-        _peopleWindow.Activate();
+        if (activate)
+            _peopleWindow.Activate();
     }
 
     private async Task RefreshStatusAsync()
@@ -149,7 +162,7 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         bool healthy = false;
         try
         {
-            using MeetingClient client = new(App.State.DataDirectory);
+            using MeetingClient client = new(App.State.DataDirectory, App.State.IsCustomData);
             healthy = await client.IsHealthyAsync();
         }
         catch
@@ -159,7 +172,7 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         bool serverUp = healthy || App.Meeting.IsServerConnected;
         _online = serverUp;
         _statusText = !App.LanListener.IsListening
-            ? "LAN port busy"
+            ? "Network port busy"
             : serverUp ? "Online" : "Server offline";
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(StatusBrush));
@@ -169,8 +182,8 @@ public partial class DockWindow : Window, INotifyPropertyChanged
     {
         try
         {
-            using MeetingClient client = new(App.State.DataDirectory);
-            MeetingClient.MeetingVersion? version = await client.GetVersionAsync();
+            using MeetingClient client = new(App.State.DataDirectory, App.State.IsCustomData);
+            MeetingVersion? version = await client.GetVersionAsync();
             if (version == null || version.Protocol <= Protocol.Current)
                 return;
             UpdateText.Text = string.IsNullOrWhiteSpace(version.PackageUrl)
@@ -383,7 +396,7 @@ public partial class DockWindow : Window, INotifyPropertyChanged
     private void LoadPcs()
     {
         _pcs.Clear();
-        PeopleStore store = new(App.State.DataDirectory);
+        PeopleStore store = new(App.Contacts);
         foreach (string id in store.Favorites.Concat(store.Recent).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             string digits = new string(id.Where(char.IsDigit).ToArray());
@@ -453,28 +466,31 @@ public partial class DockWindow : Window, INotifyPropertyChanged
             return;
         string folder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-            "Kdock Send",
+            Brand.Name + " Send",
             "Send to " + pc.Name.Replace(':', '-'));
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "desk.id"), pc.DeskId);
         File.WriteAllText(
             Path.Combine(folder, "Drop files here.txt"),
-            "Drop files into this folder. Kdock sends them to " + pc.Name + " Inbox while Kdock is running.");
+            "Drop files into this folder. " + Brand.Name + " sends them to " + pc.Name + " Inbox while " + Brand.Name + " is running.");
         WatchFolder(folder, pc.DeskId);
         Launch("explorer.exe", folder);
     }
 
     private void WatchSendFolders()
     {
-        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Kdock Send");
-        if (!Directory.Exists(root))
-            return;
-        foreach (string folder in Directory.GetDirectories(root))
+        string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        foreach (string root in new[] { Path.Combine(desktop, Brand.Name + " Send"), Path.Combine(desktop, "Kdock Send") })
         {
-            string idFile = Path.Combine(folder, "desk.id");
-            if (!File.Exists(idFile))
+            if (!Directory.Exists(root))
                 continue;
-            WatchFolder(folder, File.ReadAllText(idFile).Trim());
+            foreach (string folder in Directory.GetDirectories(root))
+            {
+                string idFile = Path.Combine(folder, "desk.id");
+                if (!File.Exists(idFile))
+                    continue;
+                WatchFolder(folder, File.ReadAllText(idFile).Trim());
+            }
         }
     }
 
@@ -726,7 +742,7 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         _dockCollapsed = false;
         PeekButton.Visibility = Visibility.Collapsed;
         DockChrome.Visibility = Visibility.Visible;
-        MinWidth = 280;
+        MinWidth = 228;
         MinHeight = 0;
         SizeToContent = SizeToContent.WidthAndHeight;
         Width = double.NaN;

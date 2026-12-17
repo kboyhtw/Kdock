@@ -8,16 +8,26 @@ namespace Kdock.App;
 
 public sealed class AppState
 {
-    public AppState()
+    /// <param name="dataDirectory">A folder given with --data. Null means the normal folder in AppData. With an own folder the old per-user ID file is never read.</param>
+    public AppState(string? dataDirectory = null)
     {
-        DataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Kdock");
+        IsCustomData = !string.IsNullOrWhiteSpace(dataDirectory);
+        DataDirectory = IsCustomData
+            ? Path.GetFullPath(dataDirectory!)
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Kdock");
         Directory.CreateDirectory(DataDirectory);
         DeskId = LoadDeskId();
     }
 
     public string DataDirectory { get; }
 
-    public string DeskId { get; }
+    /// <summary>True when started with --data: own key, own folders, no updates, no start with Windows, no discovery beacon.</summary>
+    public bool IsCustomData { get; }
+
+    public string DeskId { get; private set; }
+
+    /// <summary>The name this device shows to others.</summary>
+    public string DeviceName => Environment.MachineName;
 
     public string DisplayDeskId => FormatDeskId(DeskId);
 
@@ -30,6 +40,15 @@ public sealed class AppState
         return $"{digits[..3]} {digits[3..6]} {digits[6..]}";
     }
 
+    /// <summary>Makes a new random ID and saves it (used when the server says the old ID belongs to another key).</summary>
+    public string RegenerateDeskId()
+    {
+        string generated = GenerateDeskId();
+        File.WriteAllText(Path.Combine(DataDirectory, "desk.id"), generated, Encoding.UTF8);
+        DeskId = generated;
+        return generated;
+    }
+
     private string LoadDeskId()
     {
         string path = Path.Combine(DataDirectory, "desk.id");
@@ -37,11 +56,14 @@ public sealed class AppState
         if (existing != null)
             return existing;
 
-        string legacyPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "Task",
-            "desk.id");
-        string? legacy = ReadDeskId(legacyPath);
+        string? legacy = null;
+        if (!IsCustomData)
+        {
+            legacy = ReadDeskId(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "Task",
+                "desk.id"));
+        }
         string generated = legacy ?? GenerateDeskId();
         File.WriteAllText(path, generated, Encoding.UTF8);
         return generated;

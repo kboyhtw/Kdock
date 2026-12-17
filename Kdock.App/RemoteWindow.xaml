@@ -3,14 +3,57 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Remote screen"
         Icon="pack://application:,,,/Resources/kdock.ico"
+        ShowInTaskbar="True"
         Width="1100"
         Height="700"
         MinWidth="720"
         MinHeight="480"
         Background="Black"
+        WindowStyle="None"
+        ResizeMode="CanResizeWithGrip"
         WindowStartupLocation="CenterScreen"
         PreviewKeyDown="WindowKeyDown"
         PreviewKeyUp="WindowKeyUp">
+    <Border x:Name="ShellFrame" Background="Black" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+    <DockPanel>
+        <Border x:Name="TitleBar" DockPanel.Dock="Top" Height="40" Background="{DynamicResource SurfaceRaisedBrush}" MouseLeftButtonDown="HeaderDrag" MouseMove="TitleMouseMove">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="—" Click="MinimizeClick" Style="{StaticResource CaptionButton}" ToolTip="Minimize"/>
+                    <Button x:Name="MaxButton" Content="☐" Click="MaximizeClick" Style="{StaticResource CaptionButton}" ToolTip="Maximize"/>
+                    <Button Content="✕" Click="CloseClick" Style="{StaticResource CaptionCloseButton}" ToolTip="Close"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Image Source="pack://application:,,,/Resources/lookit-icon.png" Width="22" Height="22" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock Text="Remote screen" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <Border x:Name="CommandBar" DockPanel.Dock="Top" Cursor="Arrow" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="8,4" MouseLeftButtonDown="BarMouseDown" MouseMove="BarMouseMove" MouseLeftButtonUp="BarMouseUp" MouseLeave="BarMouseLeave" SizeChanged="BarSizeChanged">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                <TextBlock x:Name="BarGrip" Text="&#xE76F;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="2,0,8,0" Cursor="SizeWE" Foreground="{DynamicResource MutedTextBrush}" ToolTip="Drag to move" MouseLeftButtonDown="GripDown"/>
+                <Button Content="Files" Click="FilesClick" Style="{StaticResource ToolbarButton}" Padding="10,5"/>
+                <Button Content="Chat" Click="ChatClick" Style="{StaticResource ToolbarButton}" Padding="10,5"/>
+                <Button Content="Full screen" x:Name="FullButton" Click="FullClick" Style="{StaticResource ToolbarButton}" Padding="10,5"/>
+                <Button x:Name="PinButton" Click="PinClick" Style="{StaticResource ToolbarButton}" Padding="8,5" ToolTip="Unpin toolbar">
+                    <TextBlock x:Name="PinGlyph" Text="&#xE77A;" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{DynamicResource TextBrush}"/>
+                </Button>
+                <TextBlock Text="Quality" VerticalAlignment="Center" Margin="10,0,8,0" Foreground="{DynamicResource MutedTextBrush}" FontSize="12"/>
+                <ComboBox x:Name="QualityBox" Width="300" Height="44" SelectedIndex="2" SelectionChanged="QualityChanged">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,1">
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                                <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource SubtleTextBrush}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock x:Name="ViewOnlyLabel" Text="View only" VerticalAlignment="Center" Margin="8,0,4,0" Foreground="{DynamicResource MutedTextBrush}"/>
+                <Button x:Name="AskControlButton" Content="Ask for control" Click="AskControlClick" Style="{StaticResource ToolbarButton}" Padding="10,5"/>
+                <Button Content="Stop" Click="StopClick" Style="{StaticResource AccentButton}" Padding="12,6" Margin="8,0,0,0"/>
+            </StackPanel>
+        </Border>
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
@@ -18,28 +61,7 @@
         </Grid.ColumnDefinitions>
         <Grid x:Name="PictureHost" Background="Black" MouseMove="PictureMouseMove" MouseEnter="PictureMouseEnter" MouseDown="PictureMouseDown" MouseUp="PictureMouseUp" MouseWheel="PictureWheel" MouseLeave="PictureMouseLeave" SizeChanged="PictureSizeChanged">
             <Image x:Name="ScreenImage" Stretch="Uniform" IsHitTestVisible="False"/>
-            <Image x:Name="RemoteCursor" HorizontalAlignment="Left" VerticalAlignment="Top" Stretch="Fill" IsHitTestVisible="False" Visibility="Collapsed"/>            <Border x:Name="CommandBar" Cursor="Arrow" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,12,0,0" Padding="8" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="10">
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="Files" Click="FilesClick" Style="{StaticResource ToolbarButton}" Padding="10,5"/>
-                    <Button Content="Chat" Click="ChatClick" Style="{StaticResource ToolbarButton}" Padding="10,5"/>
-                    <Button Content="Full screen" x:Name="FullButton" Click="FullClick" Style="{StaticResource ToolbarButton}" Padding="10,5"/>
-                    <Button x:Name="PinButton" Click="PinClick" Style="{StaticResource ToolbarButton}" Padding="8,5" ToolTip="Unpin toolbar">
-                        <TextBlock x:Name="PinGlyph" Text="&#xE77A;" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{DynamicResource TextBrush}"/>
-                    </Button>
-                    <TextBlock Text="Quality" VerticalAlignment="Center" Margin="10,0,8,0" Foreground="{DynamicResource MutedTextBrush}" FontSize="12"/>
-                    <ComboBox x:Name="QualityBox" Width="220" Height="34" SelectedIndex="2" SelectionChanged="QualityChanged">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel Margin="0,1">
-                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
-                                    <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource SubtleTextBrush}" FontSize="11"/>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <Button Content="Stop" Click="StopClick" Style="{StaticResource AccentButton}" Padding="12,6" Margin="8,0,0,0"/>
-                </StackPanel>
-            </Border>
+            <Image x:Name="RemoteCursor" HorizontalAlignment="Left" VerticalAlignment="Top" Stretch="Fill" IsHitTestVisible="False" Visibility="Collapsed"/>
         </Grid>
         <Border Grid.Column="1" Background="{DynamicResource SurfaceInsetBrush}" Padding="12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0">
             <DockPanel>
@@ -132,4 +154,6 @@
             </DockPanel>
         </Border>
     </Grid>
+    </DockPanel>
+    </Border>
 </Window>

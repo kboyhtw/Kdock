@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A real PC (Kdock.App core, no windows) driven over stdin/stdout, so the Dart phone code can be tested against it over 127.0.0.1. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1416;CS8981</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Kdock.App\Kdock.App.csproj" />
+    <ProjectReference Include="..\..\Kdock.Wire\Kdock.Wire.csproj" />
+  </ItemGroup>
+
+</Project>

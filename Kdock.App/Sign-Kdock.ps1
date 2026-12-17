@@ -18,7 +18,7 @@ try {
         $cert = New-SelfSignedCertificate `
             -Type CodeSigningCert `
             -Subject $subject `
-            -FriendlyName "Decimal Tech Kdock" `
+            -FriendlyName "Decimal Tech Lookit" `
             -KeyExportPolicy Exportable `
             -KeySpec Signature `
             -HashAlgorithm SHA256 `
@@ -26,14 +26,25 @@ try {
             -CertStoreLocation "Cert:\CurrentUser\My"
     }
 
-    Set-AuthenticodeSignature -FilePath $Exe -Certificate $cert -HashAlgorithm SHA256 | Out-Null
+    $sign = @{
+        FilePath      = $Exe
+        Certificate   = $cert
+        HashAlgorithm = "SHA256"
+    }
+    try {
+        Set-AuthenticodeSignature @sign -TimestampServer "http://timestamp.digicert.com" | Out-Null
+    }
+    catch {
+        Set-AuthenticodeSignature @sign | Out-Null
+    }
 
-    $publisher = "Cert:\CurrentUser\TrustedPublisher"
-    if (-not (Get-ChildItem $publisher -ErrorAction SilentlyContinue | Where-Object { $_.Thumbprint -eq $cert.Thumbprint })) {
-        $export = Join-Path $env:TEMP "DecimalTech-Kdock.cer"
-        Export-Certificate -Cert $cert -FilePath $export | Out-Null
-        Import-Certificate -FilePath $export -CertStoreLocation $publisher | Out-Null
-        Remove-Item $export -Force -ErrorAction SilentlyContinue
+    $cer = Join-Path (Split-Path $Exe) "Lookit.cer"
+    Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+
+    foreach ($store in @("Cert:\CurrentUser\TrustedPublisher", "Cert:\CurrentUser\Root")) {
+        if (-not (Get-ChildItem $store -ErrorAction SilentlyContinue | Where-Object { $_.Thumbprint -eq $cert.Thumbprint })) {
+            Import-Certificate -FilePath $cer -CertStoreLocation $store | Out-Null
+        }
     }
 }
 catch {

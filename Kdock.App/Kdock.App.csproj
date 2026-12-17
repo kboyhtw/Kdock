@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -13,28 +13,38 @@
     <ApplicationIcon>Resources\kdock.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Company>Decimal Tech</Company>
-    <Authors>Decimal Tech</Authors>
-    <Product>Kdock</Product>
-    <AssemblyTitle>Kdock</AssemblyTitle>
-    <Description>Kdock remote desktop, chat, and inbox by Decimal Tech</Description>
-    <Copyright>Copyright © Decimal Tech</Copyright>
-    <Version>1.0.0</Version>
-    <FileVersion>1.0.0.0</FileVersion>
+    <Company>Decimal Corp</Company>
+    <Authors>Decimal Corp</Authors>
+    <Product>Lookit</Product>
+    <AssemblyTitle>Lookit</AssemblyTitle>
+    <Description>Lookit remote desktop, chat, and inbox by Decimal Corp</Description>
+    <Copyright>Copyright Â© Decimal Corp</Copyright>
+    <Version>1.0.4</Version>
+    <FileVersion>1.0.4.0</FileVersion>
     <NeutralLanguage>en</NeutralLanguage>
   </PropertyGroup>
   <PropertyGroup Condition="'$(PublishDir)' != ''">
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <SelfContained>true</SelfContained>
+    <SelfContained Condition="'$(LookitKind)' != 'framework'">true</SelfContained>
+    <SelfContained Condition="'$(LookitKind)' == 'framework'">false</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <EnableCompressionInSingleFile Condition="'$(LookitKind)' != 'framework'">true</EnableCompressionInSingleFile>
     <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <DebugType>none</DebugType>
+    <DebuggerSupport>false</DebuggerSupport>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <MetricsSupport>false</MetricsSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Kdock.Wire\Kdock.Wire.csproj" />
+    <ProjectReference Include="..\lib\DecimalCorp.Licensing\DecimalCorp.Licensing.csproj" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
     <Resource Include="Resources\kdock.ico" />
+    <Resource Include="Resources\lookit-icon.png" />
   </ItemGroup>
   <Target Name="SignKdockExe" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
     <PropertyGroup>
