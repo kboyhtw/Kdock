@@ -1,3 +1,8 @@
+Lookit 1.0.5
+
+- Settings scrolls when it is taller than the screen, so the Updates card at the bottom can always be reached.
+- When the dock is hidden, the small Show Lookit button is see-through until the pointer is on it.
+
 Lookit 1.0.4
 
 - Every connection is encrypted end to end, and each device proves who it is. A device whose key changes is flagged before it can connect.

@@ -6,6 +6,7 @@
         MinWidth="228"
         SizeToContent="WidthAndHeight"
         WindowStyle="None"
+        AllowsTransparency="True"
         ResizeMode="NoResize"
         ShowInTaskbar="True"
         Topmost="True"
@@ -349,7 +350,8 @@
         </Grid>
     </Border>
     <Button x:Name="PeekButton" Visibility="Collapsed" Width="28" Height="80" Padding="0" Click="ExpandDockClick"
-            ToolTip="Show Lookit" Style="{StaticResource AccentButton}" HorizontalAlignment="Center" VerticalAlignment="Center">
+            ToolTip="Show Lookit" Style="{StaticResource AccentButton}" HorizontalAlignment="Center" VerticalAlignment="Center"
+            MouseEnter="PeekMouseEnter" MouseLeave="PeekMouseLeave">
         <TextBlock x:Name="PeekGlyph" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="White"/>
     </Button>
     </Grid>

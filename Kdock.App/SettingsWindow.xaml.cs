@@ -8,6 +8,8 @@ public partial class SettingsWindow : Window
     public SettingsWindow()
     {
         InitializeComponent();
+        // Never taller than the screen: the content scrolls instead, so the Updates card at the bottom stays reachable.
+        MaxHeight = System.Windows.SystemParameters.WorkArea.Height - 16;
         WindowSkin.Apply(this);
         DarkRadio.IsChecked = !AppSettings.Current.Theme.Equals("Light", System.StringComparison.OrdinalIgnoreCase);
         LightRadio.IsChecked = !DarkRadio.IsChecked;

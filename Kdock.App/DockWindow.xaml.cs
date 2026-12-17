@@ -730,6 +730,7 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         PeekGlyph.Text = _peekRight ? "\uE76B" : "\uE76C";
         Width = 28;
         Height = 80;
+        Opacity = PeekFaintOpacity;
         UpdateLayout();
         double to = _peekRight ? area.Right - Width : area.Left;
         Top = Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - Height));
@@ -740,6 +741,7 @@ public partial class DockWindow : Window, INotifyPropertyChanged
     {
         BeginAnimation(LeftProperty, null);
         _dockCollapsed = false;
+        Opacity = 1;
         PeekButton.Visibility = Visibility.Collapsed;
         DockChrome.Visibility = Visibility.Visible;
         MinWidth = 228;
@@ -754,6 +756,22 @@ public partial class DockWindow : Window, INotifyPropertyChanged
         Top = Math.Clamp(_openTop, area.Top, Math.Max(area.Top, area.Bottom - ActualHeight));
         SlideLeft(to);
         UpdateCollapseGlyph();
+    }
+
+    // The small Show Lookit button while the dock is hidden: faint so it does not cover what is behind it,
+    // full strength under the mouse. The dock window allows transparency, so its Opacity fades it for real.
+    private const double PeekFaintOpacity = 0.35;
+
+    private void PeekMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (_dockCollapsed)
+            Opacity = 1;
+    }
+
+    private void PeekMouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (_dockCollapsed)
+            Opacity = PeekFaintOpacity;
     }
 
     private void UpdateCollapseGlyph()

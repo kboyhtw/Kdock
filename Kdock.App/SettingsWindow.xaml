@@ -21,6 +21,7 @@
                     </StackPanel>
                 </DockPanel>
             </Border>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel Margin="24,16,24,24">
                 <TextBlock Text="Appearance" Style="{StaticResource SectionLabel}" Margin="0,0,0,8"/>
                 <Border Background="{DynamicResource SurfaceCardBrush}" CornerRadius="10" Padding="14" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
@@ -57,6 +58,7 @@
 
                 <updates:UpdatePanel xmlns:updates="clr-namespace:Kdock.App.Updates" Margin="0,12,0,0"/>
             </StackPanel>
+            </ScrollViewer>
         </DockPanel>
     </Border>
 </Window>
