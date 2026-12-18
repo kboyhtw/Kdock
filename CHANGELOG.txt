@@ -1,3 +1,7 @@
+Lookit 1.0.6
+
+- Text on a shared high-resolution screen is sharp and evenly shaped again. Letters were uneven and squeezed when the screen was larger than the picture size being sent.
+
 Lookit 1.0.5
 
 - Settings scrolls when it is taller than the screen, so the Updates card at the bottom can always be reached.

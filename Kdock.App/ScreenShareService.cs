@@ -644,24 +644,7 @@ public sealed class ScreenShareService : IAsyncDisposable
         BitmapData dest = scaled.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
         try
         {
-            int sourceWidth = source.Width;
-            int sourceHeight = source.Height;
-            byte[] from = new byte[src.Stride];
-            byte[] to = new byte[dest.Stride];
-            for (int y = 0; y < height; y++)
-            {
-                int sourceY = Math.Min(sourceHeight - 1, y * sourceHeight / height);
-                Marshal.Copy(IntPtr.Add(src.Scan0, sourceY * src.Stride), from, 0, sourceWidth * 3);
-                int write = 0;
-                for (int x = 0; x < width; x++)
-                {
-                    int read = Math.Min(sourceWidth - 1, x * sourceWidth / width) * 3;
-                    to[write++] = from[read];
-                    to[write++] = from[read + 1];
-                    to[write++] = from[read + 2];
-                }
-                Marshal.Copy(to, 0, IntPtr.Add(dest.Scan0, y * dest.Stride), width * 3);
-            }
+            ScreenScaler.Shrink(src.Scan0, src.Stride, 3, source.Width, source.Height, dest.Scan0, dest.Stride, width, height);
         }
         finally
         {

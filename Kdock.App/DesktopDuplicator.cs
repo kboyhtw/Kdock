@@ -214,7 +214,7 @@ sealed class DesktopDuplicator : IDisposable
         {
             if (destW != srcW || destH != srcH)
             {
-                Shrink(source, pitch, srcW, srcH, dest.Scan0, dest.Stride, destW, destH);
+                ScreenScaler.Shrink(source, pitch, 4, srcW, srcH, dest.Scan0, dest.Stride, destW, destH);
                 return bitmap;
             }
             byte[] row = new byte[Math.Max(pitch, srcW * 4)];
@@ -236,49 +236,6 @@ sealed class DesktopDuplicator : IDisposable
             bitmap.UnlockBits(dest);
         }
         return bitmap;
-    }
-
-    private static void Shrink(IntPtr source, int pitch, int srcW, int srcH, IntPtr dest, int destStride, int destW, int destH)
-    {
-        int[] colStart = new int[destW + 1];
-        for (int x = 0; x <= destW; x++)
-            colStart[x] = Math.Min(srcW, (int)((long)x * srcW / destW));
-        byte[] row = new byte[srcW * 4];
-        int[] sums = new int[destW * 3];
-        byte[] bgr = new byte[destW * 3];
-        for (int y = 0; y < destH; y++)
-        {
-            int top = (int)((long)y * srcH / destH);
-            int bottom = Math.Max(top + 1, Math.Min(srcH, (int)((long)(y + 1) * srcH / destH)));
-            Array.Clear(sums);
-            for (int srcY = top; srcY < bottom; srcY++)
-            {
-                Marshal.Copy(IntPtr.Add(source, srcY * pitch), row, 0, srcW * 4);
-                for (int x = 0, sum = 0; x < destW; x++, sum += 3)
-                {
-                    int end = Math.Max(colStart[x] + 1, colStart[x + 1]);
-                    int b = 0, g = 0, r = 0;
-                    for (int read = colStart[x] * 4, stop = end * 4; read < stop; read += 4)
-                    {
-                        b += row[read];
-                        g += row[read + 1];
-                        r += row[read + 2];
-                    }
-                    sums[sum] += b;
-                    sums[sum + 1] += g;
-                    sums[sum + 2] += r;
-                }
-            }
-            int rowsUsed = bottom - top;
-            for (int x = 0, sum = 0; x < destW; x++, sum += 3)
-            {
-                int count = Math.Max(1, (Math.Max(colStart[x] + 1, colStart[x + 1]) - colStart[x]) * rowsUsed);
-                bgr[sum] = (byte)(sums[sum] / count);
-                bgr[sum + 1] = (byte)(sums[sum + 1] / count);
-                bgr[sum + 2] = (byte)(sums[sum + 2] / count);
-            }
-            Marshal.Copy(bgr, 0, IntPtr.Add(dest, y * destStride), destW * 3);
-        }
     }
 
     public void Dispose()
